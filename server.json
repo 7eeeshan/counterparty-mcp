@@ -1,0 +1,13 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.YOUR_GITHUB_USER/counterparty-mcp",
+  "title": "Counterparty MCP",
+  "description": "Pay-per-call counterparty checks: OFAC sanctions, SEC red flags, financials, LEI. x402 USDC.",
+  "version": "0.1.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://counterparty-mcp.example.workers.dev/mcp"
+    }
+  ]
+}

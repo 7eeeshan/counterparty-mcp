@@ -1,0 +1,236 @@
+/**
+ * Pay-per-call enforcement for MCP tool calls.
+ *
+ * Order of operations (x402 "authorization" flow: verify -> execute -> settle -> respond):
+ *   1. Free tool?                         -> execute.
+ *   2. No payment + trial left?           -> execute, count trial.
+ *   3. No payment                         -> return PaymentRequired (isError: true).
+ *   4. Local precheck (price, payTo, network, expiry window) -> reject cheaply.
+ *   5. Idempotency ledger lookup by (network, payer, nonce):
+ *        settled + same request          -> return cached result, NO new charge.
+ *        settled + different request     -> reject (replay).
+ *        pending                         -> ask client to retry shortly.
+ *   6. Per-payer daily spend cap.
+ *   7. Facilitator /verify (read-only; no funds move).
+ *   8. Execute the tool. If it fails, the payment is never settled -> buyer is not charged.
+ *   9. Facilitator /settle. If settlement fails, the tool output is withheld (spec requirement).
+ *  10. Store result under the payment key (so network-timeout retries are free), meter, respond.
+ *
+ * Replay protection is layered: the EIP-3009 nonce is single-use on-chain (the facilitator
+ * cannot settle it twice), the payment is bound to this tool's exact amount and our payTo,
+ * the authorization window must be short, and the KV ledger rejects reuse on a different request.
+ * KV is eventually consistent, so two truly concurrent duplicates may both execute, but only
+ * one can settle; the loser gets a settlement error and no content. That makes double-charging
+ * impossible without needing a Durable Object.
+ */
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { Env } from "../env";
+import { PRICES, type ToolName } from "../pricing";
+import {
+  FacilitatorClient,
+  facilitatorFromEnv,
+  META_PAYMENT,
+  META_PAYMENT_RESPONSE,
+  paymentRequired,
+  parsePaymentPayload,
+  precheck,
+  requirementsFor,
+} from "./x402";
+import { meter } from "../metering";
+
+export interface PaidCallContext {
+  env: Env;
+  tool: ToolName;
+  description: string;
+  args: unknown;
+  meta: Record<string, unknown> | undefined;
+  clientIp: string;
+  facilitator?: FacilitatorClient;
+  nowMs?: number;
+}
+
+interface LedgerEntry {
+  status: "pending" | "settled";
+  tool: ToolName;
+  argsHash: string;
+  createdAt: number;
+  result?: CallToolResult;
+  transaction?: string;
+  payer?: string;
+}
+
+const LEDGER_TTL_SETTLED = 7 * 24 * 3600;
+const LEDGER_TTL_PENDING = 300;
+const PENDING_STALE_MS = 120_000;
+
+export function stableStringify(v: unknown): string {
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map(stableStringify).join(",")}]`;
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o)
+    .sort()
+    .filter((k) => o[k] !== undefined)
+    .map((k) => `${JSON.stringify(k)}:${stableStringify(o[k])}`)
+    .join(",")}}`;
+}
+
+export async function sha256Hex(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function day(nowMs: number) {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+function paymentError(ctx: PaidCallContext, error: string): CallToolResult {
+  const pr = paymentRequired(ctx.env, ctx.tool, ctx.description, error);
+  return {
+    isError: true,
+    structuredContent: pr as unknown as Record<string, unknown>,
+    content: [{ type: "text", text: JSON.stringify(pr) }],
+  };
+}
+
+function plainError(message: string, code: string): CallToolResult {
+  return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: code, message }) }] };
+}
+
+export async function runPaid(ctx: PaidCallContext, exec: () => Promise<CallToolResult>): Promise<CallToolResult> {
+  const { env, tool } = ctx;
+  const now = ctx.nowMs ?? Date.now();
+  const price = PRICES[tool];
+
+  if (price.usd === 0) {
+    const r = await exec();
+    meter(env, { tool, outcome: r.isError ? "error" : "free", usd: 0, payer: ctx.clientIp });
+    return r;
+  }
+
+  if (!env.X402_PAY_TO || !/^0x[0-9a-fA-F]{40}$/.test(env.X402_PAY_TO)) {
+    return plainError("Server payment address is not configured.", "server_misconfigured");
+  }
+
+  const rawPayment = ctx.meta?.[META_PAYMENT];
+
+  // ---- Free trial (no payment attached) -------------------------------------------
+  if (rawPayment === undefined) {
+    const trialLimit = Number(env.FREE_TRIAL_CALLS_PER_DAY || 0);
+    if (price.trialEligible && trialLimit > 0) {
+      const key = `trial:${day(now)}:${ctx.clientIp}`;
+      const used = Number((await env.LEDGER.get(key)) ?? 0);
+      if (used < trialLimit) {
+        await env.LEDGER.put(key, String(used + 1), { expirationTtl: 2 * 24 * 3600 });
+        const r = await exec();
+        meter(env, { tool, outcome: r.isError ? "error" : "trial", usd: 0, payer: ctx.clientIp });
+        return { ...r, _meta: { ...(r._meta ?? {}), "trial/remaining-today": trialLimit - used - 1 } };
+      }
+    }
+    meter(env, { tool, outcome: "payment_required", usd: 0, payer: ctx.clientIp });
+    return paymentError(ctx, "Payment required to access this resource");
+  }
+
+  // ---- Validate payload shape and bind it to this request -------------------------
+  const payment = parsePaymentPayload(rawPayment);
+  if (!payment) return paymentError(ctx, "invalid_payment_payload");
+  const requirements = requirementsFor(env, tool);
+  const pre = precheck(payment, requirements, Math.floor(now / 1000));
+  if (pre) return paymentError(ctx, pre);
+
+  const payer = payment.payload.authorization.from.toLowerCase();
+  const ledgerKey = `pay:${payment.accepted.network}:${payer}:${payment.payload.authorization.nonce.toLowerCase()}`;
+  const argsHash = await sha256Hex(`${tool}|${stableStringify(ctx.args ?? {})}`);
+
+  // ---- Idempotency / replay ------------------------------------------------------
+  const existing = await env.LEDGER.get<LedgerEntry>(ledgerKey, "json");
+  if (existing) {
+    if (existing.tool !== tool || existing.argsHash !== argsHash) {
+      meter(env, { tool, outcome: "replay_rejected", usd: 0, payer });
+      return paymentError(ctx, "payment_already_used");
+    }
+    if (existing.status === "settled" && existing.result) {
+      meter(env, { tool, outcome: "idempotent_replay", usd: 0, payer });
+      return existing.result; // same payment, same request: return the original answer, no new charge
+    }
+    if (existing.status === "pending" && now - existing.createdAt < PENDING_STALE_MS) {
+      return plainError("This payment is already being processed. Retry the same call in a few seconds.", "payment_in_progress");
+    }
+  }
+
+  // ---- Spending limit (protects agents from runaway loops) -----------------------
+  const capUsd = Number(env.PAYER_DAILY_SPEND_CAP_USD || 0);
+  const spendKey = `spend:${day(now)}:${payer}`;
+  const spentMicros = Number((await env.LEDGER.get(spendKey)) ?? 0);
+  const priceMicros = Number(requirements.amount);
+  if (capUsd > 0 && spentMicros + priceMicros > capUsd * 1e6) {
+    return plainError(`Daily spend cap of $${capUsd} reached for ${payer}. Resets at 00:00 UTC.`, "spend_cap_reached");
+  }
+
+  const facilitator = ctx.facilitator ?? facilitatorFromEnv(env);
+
+  // ---- Verify BEFORE doing any work ----------------------------------------------
+  let verify;
+  try {
+    verify = await facilitator.verify(payment, requirements);
+  } catch (e) {
+    console.error(JSON.stringify({ evt: "facilitator_verify_error", tool, err: String(e) }));
+    return plainError("Payment facilitator unavailable. You have not been charged; retry later.", "facilitator_unavailable");
+  }
+  if (!verify.isValid) {
+    meter(env, { tool, outcome: "payment_invalid", usd: 0, payer });
+    return paymentError(ctx, verify.invalidReason ?? "payment_invalid");
+  }
+
+  const pending: LedgerEntry = { status: "pending", tool, argsHash, createdAt: now, payer };
+  await env.LEDGER.put(ledgerKey, JSON.stringify(pending), { expirationTtl: LEDGER_TTL_PENDING });
+
+  // ---- Execute ---------------------------------------------------------------------
+  let result: CallToolResult;
+  try {
+    result = await exec();
+  } catch (e) {
+    console.error(JSON.stringify({ evt: "tool_error", tool, err: String(e) }));
+    result = plainError("The tool failed. You have not been charged.", "tool_failed");
+  }
+  if (result.isError) {
+    // Never settle for a failed call: the signed authorization simply expires unused.
+    await env.LEDGER.delete(ledgerKey);
+    meter(env, { tool, outcome: "error", usd: 0, payer });
+    return result;
+  }
+
+  // ---- Settle ----------------------------------------------------------------------
+  let settle;
+  try {
+    settle = await facilitator.settle(payment, requirements);
+  } catch (e) {
+    console.error(JSON.stringify({ evt: "facilitator_settle_error", tool, err: String(e) }));
+    settle = { success: false, errorReason: "facilitator_unavailable", transaction: "", network: requirements.network };
+  }
+  if (!settle.success) {
+    await env.LEDGER.delete(ledgerKey);
+    meter(env, { tool, outcome: "settle_failed", usd: 0, payer });
+    return paymentError(ctx, `Settlement failed: ${settle.errorReason ?? "unknown"}`);
+  }
+
+  const paid: CallToolResult = {
+    ...result,
+    _meta: {
+      ...(result._meta ?? {}),
+      [META_PAYMENT_RESPONSE]: {
+        success: true,
+        transaction: settle.transaction,
+        network: settle.network,
+        payer: settle.payer ?? payer,
+      },
+    },
+  };
+  await env.LEDGER.put(
+    ledgerKey,
+    JSON.stringify({ ...pending, status: "settled", result: paid, transaction: settle.transaction } satisfies LedgerEntry),
+    { expirationTtl: LEDGER_TTL_SETTLED },
+  );
+  await env.LEDGER.put(spendKey, String(spentMicros + priceMicros), { expirationTtl: 2 * 24 * 3600 });
+  meter(env, { tool, outcome: "paid", usd: price.usd, payer, tx: settle.transaction });
+  return paid;
+}

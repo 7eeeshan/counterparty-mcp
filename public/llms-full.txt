@@ -1,0 +1,134 @@
+# Counterparty MCP
+
+> Pay-per-call counterparty due-diligence tools for AI agents: OFAC SDN sanctions screening, SEC EDGAR filings with red-flag 8-K detection, XBRL annual financials, GLEIF LEI records, and a one-call counterparty brief. No account or API key: paid tools settle per call in USDC via x402.
+
+- MCP endpoint (Streamable HTTP, stateless): https://counterparty-mcp.example.workers.dev/mcp
+- Payment: x402 v2 MCP transport, scheme "exact", USDC on eip155:8453. Unpaid calls to paid tools return isError=true with a PaymentRequired object; retry with params._meta["x402/payment"].
+- Idempotent: retrying the same tool + arguments with the same signed payment returns the original result and does not charge again.
+- You are only charged when the tool succeeds. Upstream errors return isError without settlement.
+- Data sources: U.S. Treasury OFAC SDN list, SEC EDGAR APIs, GLEIF LEI API (all public, official).
+- Not legal advice; potential matches must be confirmed against the cited source.
+
+## Tools
+
+- [resolve_company](https://counterparty-mcp.example.workers.dev/llms-full.txt#resolve_company): free. Find SEC-registered companies by name, ticker or CIK. Returns CIK, ticker, name, match score.
+- [lei_lookup](https://counterparty-mcp.example.workers.dev/llms-full.txt#lei_lookup): $0.01. GLEIF LEI record by LEI code or legal name: registration status (lapsed?), jurisdiction, legal address, direct and ultimate parent. Works for non-US entities.
+- [screen_sanctions](https://counterparty-mcp.example.workers.dev/llms-full.txt#screen_sanctions): $0.02. Fuzzy-screen a person/organization name and aliases against the U.S. OFAC SDN list. Returns scored potential matches, sanctions programs and Treasury source links.
+- [sec_filings](https://counterparty-mcp.example.workers.dev/llms-full.txt#sec_filings): $0.02. Company profile plus recent EDGAR filings with 8-K items decoded and red flags marked (bankruptcy, auditor change, restatement, delisting notice, cyber incident, change in control).
+- [financial_snapshot](https://counterparty-mcp.example.workers.dev/llms-full.txt#financial_snapshot): $0.03. Latest annual revenue, net income, assets, liabilities, equity, cash, debt, operating cash flow from XBRL, plus current ratio, leverage, net margin.
+- [counterparty_brief](https://counterparty-mcp.example.workers.dev/llms-full.txt#counterparty_brief): $0.15. One-call due-diligence brief: resolve + SEC profile + red-flag 8-Ks + filing timeliness + financial ratios + OFAC screening of current and former names + LEI status, with risk flags and evidence links.
+
+## Docs
+
+- [Full tool reference with schemas and examples](https://counterparty-mcp.example.workers.dev/llms-full.txt)
+- [Machine-readable pricing](https://counterparty-mcp.example.workers.dev/pricing.json)
+- [MCP registry metadata](https://counterparty-mcp.example.workers.dev/.well-known/mcp/server.json)
+
+## Connecting
+
+Any MCP client that supports Streamable HTTP:
+
+```json
+{ "mcpServers": { "counterparty": { "url": "https://counterparty-mcp.example.workers.dev/mcp" } } }
+```
+
+To pay automatically, use an x402-capable MCP client (for example the x402 MCP client wrappers in the `@x402/mcp` package, Cloudflare Agents' `withX402Client`, or an MCP gateway that supports x402) with a wallet holding USDC on eip155:8453.
+
+## Payment flow
+
+1. Call a paid tool without payment. Response: `isError: true`, `structuredContent` = x402 PaymentRequired (`x402Version: 2`, `accepts[0]` has `amount` in USDC atomic units (6 decimals), `payTo`, `asset`, `network`, `maxTimeoutSeconds`).
+2. Sign an EIP-3009 transferWithAuthorization for exactly that amount to `payTo` (validBefore no more than ~3 minutes ahead).
+3. Retry the identical call with `params._meta["x402/payment"]` = PaymentPayload.
+4. Server verifies with the facilitator, runs the tool, settles, and returns the result with `_meta["x402/payment-response"]` (transaction hash).
+
+Error codes in PaymentRequired.error: amount_mismatch, payto_mismatch, network_mismatch, authorization_expired, authorization_window_too_long, payment_already_used, invalid_payment_payload, Settlement failed: <reason>.
+Other tool errors (JSON in content[0].text): spend_cap_reached, payment_in_progress, facilitator_unavailable, upstream_unavailable, not_found.
+
+## Limits
+
+- 60 requests/minute per client IP.
+- Default per-payer spend cap: configurable by the operator (default $25/day) to protect agents from runaway loops.
+
+## resolve_company
+
+Price: free per successful call.
+
+Find SEC-registered companies by name, ticker or CIK. Returns CIK, ticker, name, match score.
+
+Example arguments:
+
+```json
+{"query": "Apple", "limit": 5}
+```
+
+Example prompt: "Which SEC registrant is ticker PLTR?"
+
+## lei_lookup
+
+Price: $0.01 per successful call (trial-eligible).
+
+GLEIF LEI record by LEI code or legal name: registration status (lapsed?), jurisdiction, legal address, direct and ultimate parent. Works for non-US entities.
+
+Example arguments:
+
+```json
+{"name": "Siemens AG"}
+```
+
+Example prompt: "Who is the ultimate parent of LEI 5493001KJTIIGC8Y1R12?"
+
+## screen_sanctions
+
+Price: $0.02 per successful call (trial-eligible).
+
+Fuzzy-screen a person/organization name and aliases against the U.S. OFAC SDN list. Returns scored potential matches, sanctions programs and Treasury source links.
+
+Example arguments:
+
+```json
+{"name": "Acme Trading LLC", "type": "entity", "threshold": 0.88}
+```
+
+Example prompt: "Is 'Rosneft' on the OFAC SDN list?"
+
+## sec_filings
+
+Price: $0.02 per successful call (trial-eligible).
+
+Company profile plus recent EDGAR filings with 8-K items decoded and red flags marked (bankruptcy, auditor change, restatement, delisting notice, cyber incident, change in control).
+
+Example arguments:
+
+```json
+{"cik": "320193", "forms": ["8-K"], "limit": 20}
+```
+
+Example prompt: "Has this supplier filed any red-flag 8-Ks in the past year?"
+
+## financial_snapshot
+
+Price: $0.03 per successful call (trial-eligible).
+
+Latest annual revenue, net income, assets, liabilities, equity, cash, debt, operating cash flow from XBRL, plus current ratio, leverage, net margin.
+
+Example arguments:
+
+```json
+{"cik": "320193"}
+```
+
+Example prompt: "Summarize the latest annual financials for CIK 320193."
+
+## counterparty_brief
+
+Price: $0.15 per successful call.
+
+One-call due-diligence brief: resolve + SEC profile + red-flag 8-Ks + filing timeliness + financial ratios + OFAC screening of current and former names + LEI status, with risk flags and evidence links.
+
+Example arguments:
+
+```json
+{"query": "Tesla"}
+```
+
+Example prompt: "Run a counterparty check on our new vendor Acme Corp before we sign."

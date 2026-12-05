@@ -1,0 +1,39 @@
+{
+  "currency": "USD",
+  "settlement": {
+    "protocol": "x402",
+    "version": 2,
+    "scheme": "exact",
+    "asset": "USDC",
+    "network": "eip155:8453"
+  },
+  "free_trial": "A few trial calls per day per client on basic tools (no wallet needed).",
+  "tools": {
+    "resolve_company": {
+      "usd": 0,
+      "tier": "free"
+    },
+    "lei_lookup": {
+      "usd": 0.01,
+      "tier": "basic"
+    },
+    "screen_sanctions": {
+      "usd": 0.02,
+      "tier": "basic"
+    },
+    "sec_filings": {
+      "usd": 0.02,
+      "tier": "basic"
+    },
+    "financial_snapshot": {
+      "usd": 0.03,
+      "tier": "basic"
+    },
+    "counterparty_brief": {
+      "usd": 0.15,
+      "tier": "premium"
+    }
+  },
+  "volume": "For >100k calls/month or invoiced billing, contact the operator (see README).",
+  "endpoint": "https://counterparty-mcp.example.workers.dev/mcp"
+}

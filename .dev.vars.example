@@ -1,0 +1,15 @@
+# Copy to .dev.vars for local dev. In production use: npx wrangler secret put <NAME>
+# NEVER commit real values. This server never needs a private key: it only RECEIVES payments.
+
+# Wallet address that receives USDC (public address only, never a private key or seed phrase).
+X402_PAY_TO=0xYourReceivingWalletAddress
+
+# Optional: Authorization header value for a facilitator that requires auth (e.g. a CDP-issued bearer JWT).
+# Leave empty for the public x402.org testnet facilitator.
+X402_FACILITATOR_AUTH=
+
+# Mainnet: Coinbase CDP facilitator API key (from portal.cdp.coinbase.com). This is an API key for
+# calling the facilitator, NOT a wallet key; it cannot move funds. Takes precedence over X402_FACILITATOR_AUTH.
+# Secret is the base64 Ed25519 key (default) or a PKCS#8 PEM EC key.
+CDP_API_KEY_ID=
+CDP_API_KEY_SECRET=

@@ -1,0 +1,211 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import type { Env } from "./env";
+import { PRICES, type ToolName } from "./pricing";
+import { runPaid } from "./payments/paywall";
+import type { FacilitatorClient } from "./payments/x402";
+import { screen } from "./data/ofac";
+import { filings, financialSnapshot, resolveCompany, type SecDeps } from "./data/sec";
+import { leiByCode, leiSearch, parents } from "./data/gleif";
+import { UpstreamError } from "./data/http";
+
+export const SERVER_INFO = { name: "counterparty-mcp", version: "0.1.0" };
+
+export interface RequestCtx {
+  clientIp: string;
+  fetchImpl?: typeof fetch;
+  facilitator?: FacilitatorClient;
+}
+
+const ok = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(data) }] });
+const fail = (code: string, message: string): CallToolResult => ({
+  isError: true,
+  content: [{ type: "text", text: JSON.stringify({ error: code, message }) }],
+});
+
+/** Map upstream failures to a tool error (=> paywall will not settle => caller not charged). */
+async function guard(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof UpstreamError) {
+      return fail(e.status === 404 ? "not_found" : "upstream_unavailable", `${e.message}. You have not been charged.`);
+    }
+    throw e;
+  }
+}
+
+const DISCLAIMER =
+  "Informational screening from public government/registry data. Not legal advice and not a substitute for a regulated KYC/AML program; confirm potential matches with the cited source.";
+
+function price(tool: ToolName) {
+  const p = PRICES[tool].usd;
+  return p === 0 ? "FREE." : `Costs $${p.toFixed(2)} USDC per call via x402${PRICES[tool].trialEligible ? " (a few free trial calls per day)" : ""}.`;
+}
+
+export function buildServer(env: Env, rc: RequestCtx): McpServer {
+  const server = new McpServer(SERVER_INFO, {
+    instructions:
+      "Counterparty due-diligence tools for agents: resolve a company, screen names against the U.S. OFAC SDN sanctions list, " +
+      "pull SEC EDGAR filings and red-flag 8-K events, get annual financials from XBRL, and look up GLEIF LEI records. " +
+      "Start with the free resolve_company tool. Paid tools follow the x402 MCP transport: an unpaid call returns isError with " +
+      "x402 PaymentRequired; retry with _meta['x402/payment']. Retrying with the same payment and same arguments returns the " +
+      "original result without charging again.",
+  });
+  const sec: SecDeps = { userAgent: env.SEC_USER_AGENT, fetchImpl: rc.fetchImpl };
+
+  const paid = (tool: ToolName, description: string, impl: (args: any) => Promise<CallToolResult>) =>
+    async (args: any, extra: { _meta?: Record<string, unknown> }) =>
+      runPaid(
+        { env, tool, description, args, meta: extra?._meta, clientIp: rc.clientIp, facilitator: rc.facilitator },
+        () => guard(() => impl(args)),
+      );
+
+  server.registerTool(
+    "resolve_company",
+    {
+      title: "Resolve company",
+      description: `Find SEC-registered companies by name, ticker, or CIK and return CIK, ticker and match score. ${price("resolve_company")} Use the returned CIK with sec_filings, financial_snapshot or counterparty_brief.`,
+      inputSchema: { query: z.string().min(1).max(200).describe("Company name, ticker (e.g. AAPL) or CIK"), limit: z.number().int().min(1).max(10).optional() },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    paid("resolve_company", "Resolve company", async ({ query, limit }) => ok({ candidates: await resolveCompany(query, sec, limit ?? 5) })),
+  );
+
+  server.registerTool(
+    "screen_sanctions",
+    {
+      title: "Screen against OFAC SDN",
+      description: `Fuzzy-screen a person or organization name (including known aliases) against the U.S. Treasury OFAC SDN list. Returns scored potential matches with programs and source links. ${price("screen_sanctions")}`,
+      inputSchema: {
+        name: z.string().min(2).max(200),
+        type: z.enum(["entity", "individual", "any"]).optional().describe("Restrict to entities or individuals (default any)"),
+        threshold: z.number().min(0.8).max(1).optional().describe("Match score threshold 0.80-1.00 (default 0.88)"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    paid("screen_sanctions", "OFAC SDN screening", async ({ name, type, threshold }) => {
+      const r = await screen(name, { type: type ?? "any", threshold, fetchImpl: rc.fetchImpl });
+      return ok({ query: name, potential_match: r.hits.length > 0, ...r, disclaimer: DISCLAIMER });
+    }),
+  );
+
+  server.registerTool(
+    "sec_filings",
+    {
+      title: "SEC filings digest",
+      description: `Company profile and recent SEC EDGAR filings with 8-K items decoded into plain English and red-flag events marked (bankruptcy, auditor change, restatement, delisting, cyber incident, change of control). ${price("sec_filings")}`,
+      inputSchema: {
+        cik: z.string().regex(/^\d{1,10}$/).describe("SEC CIK from resolve_company"),
+        forms: z.array(z.string().max(12)).max(10).optional().describe("Filter, e.g. ['8-K','10-K']"),
+        limit: z.number().int().min(1).max(50).optional(),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    paid("sec_filings", "SEC filings digest", async ({ cik, forms, limit }) => ok(await filings(cik, sec, { forms, limit: limit ?? 20 }))),
+  );
+
+  server.registerTool(
+    "financial_snapshot",
+    {
+      title: "Annual financial snapshot",
+      description: `Latest annual revenue, net income, assets, liabilities, equity, cash, debt and operating cash flow from SEC XBRL, plus liquidity and leverage ratios. ${price("financial_snapshot")}`,
+      inputSchema: { cik: z.string().regex(/^\d{1,10}$/) },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    paid("financial_snapshot", "Annual financial snapshot", async ({ cik }) => ok(await financialSnapshot(cik, sec))),
+  );
+
+  server.registerTool(
+    "lei_lookup",
+    {
+      title: "GLEIF LEI lookup",
+      description: `Look up a Legal Entity Identifier (LEI) by code or legal name: registration status (flags lapsed LEIs), jurisdiction, legal address, and direct/ultimate parent. Covers non-US entities too. ${price("lei_lookup")}`,
+      inputSchema: {
+        lei: z.string().regex(/^[A-Za-z0-9]{20}$/).optional(),
+        name: z.string().min(2).max(200).optional(),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    paid("lei_lookup", "GLEIF LEI lookup", async ({ lei, name }) => {
+      if (!lei && !name) return fail("invalid_arguments", "Provide lei or name. You have not been charged.");
+      if (lei) {
+        const rec = await leiByCode(lei, rc.fetchImpl);
+        if (!rec) return fail("not_found", "LEI not found. You have not been charged.");
+        return ok({ record: rec, ...(await parents(rec.lei, rc.fetchImpl)) });
+      }
+      const results = await leiSearch(name!, rc.fetchImpl);
+      const top = results[0];
+      return ok({ results, ...(top && top.match_score >= 0.9 ? await parents(top.lei, rc.fetchImpl) : {}) });
+    }),
+  );
+
+  server.registerTool(
+    "counterparty_brief",
+    {
+      title: "Counterparty due-diligence brief",
+      description: `One call that resolves a company and returns: SEC profile, recent red-flag 8-K events, filing timeliness, annual financials and ratios, OFAC SDN screening of the name and former names, GLEIF LEI status and parents, and a list of risk flags with evidence links. ${price("counterparty_brief")}`,
+      inputSchema: {
+        query: z.string().min(1).max(200).describe("Company name, ticker or CIK"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    paid("counterparty_brief", "Counterparty due-diligence brief", async ({ query }) => {
+      const candidates = await resolveCompany(query, sec, 3);
+      const top = candidates[0];
+      if (!top) {
+        // Not SEC-registered: still useful as a sanctions + LEI check.
+        const [sanctions, lei] = await Promise.all([screen(query, { fetchImpl: rc.fetchImpl }), leiSearch(query, rc.fetchImpl, 3)]);
+        const flags = [
+          ...(sanctions.hits.length ? [{ severity: "high", flag: "potential_ofac_match", evidence: sanctions.hits[0]!.source_url }] : []),
+          { severity: "info", flag: "not_sec_registered", evidence: "No match in SEC company_tickers.json" },
+          ...(lei[0]?.lapsed ? [{ severity: "medium", flag: "lei_lapsed", evidence: lei[0].source }] : []),
+        ];
+        return ok({ query, resolved: null, sanctions, lei_candidates: lei, risk_flags: flags, disclaimer: DISCLAIMER });
+      }
+      const [f, fin, lei] = await Promise.all([
+        filings(top.cik, sec, { limit: 40 }),
+        financialSnapshot(top.cik, sec).catch(() => null),
+        leiSearch(top.name, rc.fetchImpl, 3).catch(() => []),
+      ]);
+      const names = [top.name, ...f.company.former_names.slice(0, 3)];
+      const screens = await Promise.all(names.map((n) => screen(n, { type: "entity", fetchImpl: rc.fetchImpl })));
+      const hits = screens.flatMap((s) => s.hits);
+
+      const flags: { severity: string; flag: string; evidence: string }[] = [];
+      if (hits.length) flags.push({ severity: "high", flag: "potential_ofac_match", evidence: hits[0]!.source_url });
+      const oneYearAgo = new Date(Date.now() - 365 * 86400_000).toISOString().slice(0, 10);
+      for (const fl of f.filings) {
+        if (fl.filed < oneYearAgo) continue;
+        for (const it of fl.items ?? []) if (it.red_flag) flags.push({ severity: "high", flag: `8-K item ${it.item}: ${it.label}`, evidence: fl.url });
+        if (String(fl.form).startsWith("NT ")) flags.push({ severity: "medium", flag: `Late filing notice (${fl.form})`, evidence: fl.url });
+      }
+      if (!f.last_periodic_report) flags.push({ severity: "medium", flag: "no_recent_periodic_report", evidence: f.source });
+      else if (f.last_periodic_report.filed! < new Date(Date.now() - 200 * 86400_000).toISOString().slice(0, 10))
+        flags.push({ severity: "medium", flag: "periodic_report_older_than_200_days", evidence: f.source });
+      const r = fin?.ratios;
+      if (r?.current_ratio !== null && r?.current_ratio !== undefined && r.current_ratio < 1) flags.push({ severity: "low", flag: "current_ratio_below_1", evidence: fin!.source });
+      if (r?.liabilities_to_assets && r.liabilities_to_assets > 1) flags.push({ severity: "medium", flag: "liabilities_exceed_assets", evidence: fin!.source });
+      const leiTop = lei.find((x) => x.match_score >= 0.9);
+      if (leiTop?.lapsed) flags.push({ severity: "low", flag: "lei_lapsed", evidence: leiTop.source });
+
+      return ok({
+        query,
+        resolved: top,
+        profile: f.company,
+        last_periodic_report: f.last_periodic_report,
+        recent_filings: f.filings.slice(0, 10),
+        financials: fin,
+        sanctions: { names_screened: names, potential_match: hits.length > 0, hits: hits.slice(0, 5) },
+        lei: leiTop ?? null,
+        risk_flags: flags,
+        risk_level: flags.some((x) => x.severity === "high") ? "high" : flags.some((x) => x.severity === "medium") ? "elevated" : "low",
+        generated_at: new Date().toISOString(),
+        disclaimer: DISCLAIMER,
+      });
+    }),
+  );
+
+  return server;
+}

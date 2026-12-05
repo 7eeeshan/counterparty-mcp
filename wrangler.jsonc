@@ -1,0 +1,33 @@
+{
+  // Cloudflare Workers config. Docs: https://developers.cloudflare.com/workers/wrangler/configuration/
+  "name": "counterparty-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  // Public, non-secret config. Secrets go in `wrangler secret put` (see .dev.vars.example).
+  "vars": {
+    "X402_NETWORK": "eip155:84532",
+    "X402_ASSET": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    "X402_ASSET_NAME": "USDC",
+    "X402_ASSET_VERSION": "2",
+    "X402_FACILITATOR_URL": "https://x402.org/facilitator",
+    "PUBLIC_BASE_URL": "http://localhost:8787",
+    "FREE_TRIAL_CALLS_PER_DAY": "3",
+    "PAYER_DAILY_SPEND_CAP_USD": "25",
+    "SEC_USER_AGENT": "CounterpartyMCP contact@your-domain.example"
+  },
+
+  // Idempotency ledger + trial counters + cached datasets.
+  // Create with: npx wrangler kv namespace create LEDGER  (then paste the id here)
+  "kv_namespaces": [{ "binding": "LEDGER", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+
+  // Usage metering (cheap, no database). https://developers.cloudflare.com/analytics/analytics-engine/
+  "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "counterparty_mcp_usage" }],
+
+  // Rate limiting binding. https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+  "ratelimits": [
+    { "name": "RL_IP", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+  ]
+}
