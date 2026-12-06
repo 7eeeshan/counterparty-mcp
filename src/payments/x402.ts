@@ -21,6 +21,8 @@ export interface ResourceInfo {
   url: string;
   description: string;
   mimeType: string;
+  serviceName?: string;
+  tags?: string[];
 }
 
 export interface PaymentRequirements {
@@ -38,6 +40,7 @@ export interface PaymentRequired {
   error: string;
   resource: ResourceInfo;
   accepts: PaymentRequirements[];
+  extensions?: Record<string, unknown>;
 }
 
 export interface ExactEvmAuthorization {
@@ -54,6 +57,7 @@ export interface PaymentPayload {
   resource?: ResourceInfo;
   accepted: PaymentRequirements;
   payload: { signature: string; authorization: ExactEvmAuthorization };
+  extensions?: Record<string, unknown>;
 }
 
 export interface VerifyResponse {
@@ -70,8 +74,13 @@ export interface SettleResponse {
   network: string;
 }
 
-export function resourceFor(tool: ToolName, description: string): ResourceInfo {
-  return { url: `mcp://tool/${tool}`, description, mimeType: "application/json" };
+export const SERVICE_NAME = "Counterparty MCP";
+export const SERVICE_TAGS = ["sanctions", "ofac", "kyb", "due-diligence", "sec", "lei", "compliance"];
+
+/** For MCP the resource is the server endpoint; the tool is identified by extensions.bazaar.info.input.toolName. */
+export function resourceFor(env: Env, description: string): ResourceInfo {
+  const base = (env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
+  return { url: `${base}/mcp`, description, mimeType: "application/json", serviceName: SERVICE_NAME, tags: SERVICE_TAGS };
 }
 
 export function requirementsFor(env: Env, tool: ToolName): PaymentRequirements {
@@ -86,12 +95,13 @@ export function requirementsFor(env: Env, tool: ToolName): PaymentRequirements {
   };
 }
 
-export function paymentRequired(env: Env, tool: ToolName, description: string, error: string): PaymentRequired {
+export function paymentRequired(env: Env, tool: ToolName, description: string, error: string, bazaar?: unknown): PaymentRequired {
   return {
     x402Version: X402_VERSION,
     error,
-    resource: resourceFor(tool, description),
+    resource: resourceFor(env, description),
     accepts: [requirementsFor(env, tool)],
+    ...(bazaar ? { extensions: { bazaar } } : {}),
   };
 }
 

@@ -74,7 +74,7 @@ async function main() {
   });
 
   const paid = await call({
-    "x402/payment": { x402Version: 2, resource: pr.resource, accepted: req, payload: { signature, authorization } },
+    "x402/payment": { x402Version: 2, resource: pr.resource, accepted: req, payload: { signature, authorization }, ...(pr.extensions ? { extensions: pr.extensions } : {}) },
   });
   const receipt = paid?._meta?.["x402/payment-response"];
   console.log(paid?.isError ? "FAILED:" : "OK:", (paid?.content?.[0]?.text ?? "").slice(0, 800));

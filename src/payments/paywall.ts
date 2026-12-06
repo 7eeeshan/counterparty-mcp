@@ -47,6 +47,10 @@ export interface PaidCallContext {
   clientIp: string;
   facilitator?: FacilitatorClient;
   nowMs?: number;
+  /** x402 bazaar discovery declaration for this tool (see payments/bazaar.ts). */
+  bazaar?: unknown;
+  /** Never serve this call from the free trial (used for the discovery indexer's example call). */
+  noTrial?: boolean;
 }
 
 interface LedgerEntry {
@@ -84,7 +88,7 @@ function day(nowMs: number) {
 }
 
 function paymentError(ctx: PaidCallContext, error: string): CallToolResult {
-  const pr = paymentRequired(ctx.env, ctx.tool, ctx.description, error);
+  const pr = paymentRequired(ctx.env, ctx.tool, ctx.description, error, ctx.bazaar);
   return {
     isError: true,
     structuredContent: pr as unknown as Record<string, unknown>,
@@ -116,7 +120,7 @@ export async function runPaid(ctx: PaidCallContext, exec: () => Promise<CallTool
   // ---- Free trial (no payment attached) -------------------------------------------
   if (rawPayment === undefined) {
     const trialLimit = Number(env.FREE_TRIAL_CALLS_PER_DAY || 0);
-    if (price.trialEligible && trialLimit > 0) {
+    if (price.trialEligible && trialLimit > 0 && !ctx.noTrial) {
       const key = `trial:${day(now)}:${ctx.clientIp}`;
       const used = Number((await env.LEDGER.get(key)) ?? 0);
       if (used < trialLimit) {

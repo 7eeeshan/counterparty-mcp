@@ -3,12 +3,13 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import type { Env } from "./env";
 import { PRICES, type ToolName } from "./pricing";
-import { runPaid } from "./payments/paywall";
+import { runPaid, stableStringify } from "./payments/paywall";
 import type { FacilitatorClient } from "./payments/x402";
 import { screen } from "./data/ofac";
 import { filings, financialSnapshot, resolveCompany, type SecDeps } from "./data/sec";
 import { leiByCode, leiSearch, parents } from "./data/gleif";
 import { UpstreamError } from "./data/http";
+import { bazaarExtension, EXAMPLES, shapeToJsonSchema } from "./payments/bazaar";
 
 export const SERVER_INFO = { name: "counterparty-mcp", version: "0.1.0" };
 
@@ -39,9 +40,9 @@ async function guard(fn: () => Promise<CallToolResult>): Promise<CallToolResult>
 const DISCLAIMER =
   "Informational screening from public government/registry data. Not legal advice and not a substitute for a regulated KYC/AML program; confirm potential matches with the cited source.";
 
-function price(tool: ToolName) {
+function priceText(tool: ToolName, trialPerDay: number) {
   const p = PRICES[tool].usd;
-  return p === 0 ? "FREE." : `Costs $${p.toFixed(2)} USDC per call via x402${PRICES[tool].trialEligible ? " (a few free trial calls per day)" : ""}.`;
+  return p === 0 ? "FREE." : `Costs $${p.toFixed(2)} USDC per call via x402${PRICES[tool].trialEligible && trialPerDay > 0 ? " (a few free trial calls per day)" : ""}.`;
 }
 
 export function buildServer(env: Env, rc: RequestCtx): McpServer {
@@ -53,16 +54,36 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
       "x402 PaymentRequired; retry with _meta['x402/payment']. Retrying with the same payment and same arguments returns the " +
       "original result without charging again.",
   });
+  const trialPerDay = Number(env.FREE_TRIAL_CALLS_PER_DAY || 0);
+  const price = (tool: ToolName) => priceText(tool, trialPerDay);
   const sec: SecDeps = { userAgent: env.SEC_USER_AGENT, fetchImpl: rc.fetchImpl };
 
+  // Remember each tool's config so paid tools can declare x402 bazaar discovery metadata.
+  const configs: Record<string, { description?: string; inputSchema?: z.ZodRawShape }> = {};
+  const reg: typeof server.registerTool = ((name: string, config: any, cb: any) => {
+    configs[name] = config;
+    return server.registerTool(name, config, cb);
+  }) as any;
+  const bazaarFor = (tool: ToolName) => {
+    const c = configs[tool];
+    if (PRICES[tool].usd === 0 || !c?.inputSchema || !EXAMPLES[tool]) return undefined;
+    return bazaarExtension({
+      toolName: tool,
+      description: (c.description ?? "").replace(/ Costs \$.*$/, ""),
+      inputSchema: shapeToJsonSchema(c.inputSchema),
+      example: EXAMPLES[tool],
+    });
+  };
   const paid = (tool: ToolName, description: string, impl: (args: any) => Promise<CallToolResult>) =>
     async (args: any, extra: { _meta?: Record<string, unknown> }) =>
       runPaid(
-        { env, tool, description, args, meta: extra?._meta, clientIp: rc.clientIp, facilitator: rc.facilitator },
+        { env, tool, description, args, meta: extra?._meta, clientIp: rc.clientIp, facilitator: rc.facilitator, bazaar: bazaarFor(tool),
+          // The x402 discovery indexer calls with the declared example and must get a payment challenge.
+          noTrial: EXAMPLES[tool] !== undefined && stableStringify(args) === stableStringify(EXAMPLES[tool]) },
         () => guard(() => impl(args)),
       );
 
-  server.registerTool(
+  reg(
     "resolve_company",
     {
       title: "Resolve company",
@@ -73,7 +94,7 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
     paid("resolve_company", "Resolve company", async ({ query, limit }) => ok({ candidates: await resolveCompany(query, sec, limit ?? 5) })),
   );
 
-  server.registerTool(
+  reg(
     "screen_sanctions",
     {
       title: "Screen against OFAC SDN",
@@ -91,7 +112,7 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
     }),
   );
 
-  server.registerTool(
+  reg(
     "sec_filings",
     {
       title: "SEC filings digest",
@@ -106,7 +127,7 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
     paid("sec_filings", "SEC filings digest", async ({ cik, forms, limit }) => ok(await filings(cik, sec, { forms, limit: limit ?? 20 }))),
   );
 
-  server.registerTool(
+  reg(
     "financial_snapshot",
     {
       title: "Annual financial snapshot",
@@ -117,7 +138,7 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
     paid("financial_snapshot", "Annual financial snapshot", async ({ cik }) => ok(await financialSnapshot(cik, sec))),
   );
 
-  server.registerTool(
+  reg(
     "lei_lookup",
     {
       title: "GLEIF LEI lookup",
@@ -141,7 +162,7 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
     }),
   );
 
-  server.registerTool(
+  reg(
     "counterparty_brief",
     {
       title: "Counterparty due-diligence brief",

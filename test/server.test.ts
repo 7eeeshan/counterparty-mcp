@@ -55,12 +55,32 @@ describe("x402 paywall", () => {
   it("free trial allows N calls per day then requires payment", async () => {
     const env = makeEnv({ FREE_TRIAL_CALLS_PER_DAY: "1" });
     const rc = { clientIp: "c1", fetchImpl: mockFetch().impl };
-    const first = await call(env, rc, "screen_sanctions", { name: "Rosneft" });
+    const first = await call(env, rc, "screen_sanctions", { name: "Rosneft Oil" });
     expect(first.isError).toBeFalsy();
     expect(first._meta["trial/remaining-today"]).toBe(0);
-    const second = await call(env, rc, "screen_sanctions", { name: "Rosneft" });
+    const second = await call(env, rc, "screen_sanctions", { name: "Rosneft Oil" });
     expect(second.isError).toBe(true);
     expect(second.structuredContent.accepts).toBeDefined();
+  });
+
+  it("declares x402 bazaar discovery metadata for the MCP tool", async () => {
+    const env = makeEnv();
+    const r = await call(env, { clientIp: "c1", fetchImpl: mockFetch().impl }, "sec_filings", { cik: "320193" });
+    const pr = r.structuredContent;
+    expect(pr.resource.url).toMatch(/\/mcp$/);
+    const input = pr.extensions.bazaar.info.input;
+    expect(input).toMatchObject({ type: "mcp", toolName: "sec_filings", transport: "streamable-http", example: { cik: "320193" } });
+    expect(input.inputSchema.type).toBe("object");
+    expect(input.inputSchema.required).toEqual(["cik"]);
+    expect(input.description).not.toContain("Costs $");
+    expect(pr.extensions.bazaar.schema.properties.input.required).toEqual(["type", "toolName", "inputSchema"]);
+  });
+
+  it("the discovery example call always gets a payment challenge, even with trial calls left", async () => {
+    const env = makeEnv({ FREE_TRIAL_CALLS_PER_DAY: "5" });
+    const r = await call(env, { clientIp: "c1", fetchImpl: mockFetch().impl }, "screen_sanctions", { name: "Rosneft" });
+    expect(r.isError).toBe(true);
+    expect(r.structuredContent.accepts[0].amount).toBe("20000");
   });
 
   it("premium tool is never trial-eligible", async () => {
