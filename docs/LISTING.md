@@ -37,6 +37,8 @@ Finance, Compliance, Business intelligence, Data. Tags: sanctions, ofac, kyb, du
 - Endpoint: https://counterparty-mcp.7eeshan.workers.dev/mcp
 - Docs for agents: https://counterparty-mcp.7eeshan.workers.dev/llms.txt
 - Pricing: https://counterparty-mcp.7eeshan.workers.dev/pricing.json
+- Source: https://github.com/7eeeshan/counterparty-mcp
+- Website: https://counterparty-mcp.7eeshan.workers.dev
 
 ## Product Hunt / Show HN title
 Show HN: A $0.15 counterparty check any AI agent can pay for per call (MCP + x402)

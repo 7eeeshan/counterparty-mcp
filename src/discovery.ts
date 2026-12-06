@@ -136,6 +136,7 @@ export function registryServerJson(baseUrl: string) {
     description: "Pay-per-call counterparty checks: OFAC sanctions, SEC red flags, financials, LEI. x402 USDC.",
     version: SERVER_INFO.version,
     websiteUrl: baseUrl,
+    repository: { url: "https://github.com/7eeeshan/counterparty-mcp", source: "github" },
     remotes: [{ type: "streamable-http", url: `${baseUrl}/mcp` }],
   };
 }
