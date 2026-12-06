@@ -113,6 +113,29 @@ Send through each company's public channel: its contact or partnerships form, th
 | 14 | Vaaya (vaaya.ai) | Compares agent payment protocols | Offer it as a worked x402-over-MCP example. |
 | 15 | Rework (rework.com) | Publishes a "best AI agents for AP" list | Suggest adding a vendor-risk check category. |
 
+### x402 marketplaces and directories (distribution)
+
+These route agents to paid x402 tools, so a listing turns their users into callers. Ask to be listed rather than pitching a product.
+
+| # | Who | Channel | Why they fit |
+|---|---|---|---|
+| 16 | ATXP (github.com/atxp-dev/atxp) | GitHub issue or their Discord | Gives agents a USDC wallet on Base plus 100+ x402-paid MCP tools; no compliance tool in that catalog |
+| 17 | Gatefare (github.com/gatefareio/mcp-server) | GitHub issue | Marketplace MCP server for paid HTTP APIs, USDC on Base |
+| 18 | gold-402 (github.com/Haustorium12/gold-402) | GitHub issue or PR | Curated x402 directory with "verified" badges for production services |
+| 19 | Merit Systems awesome-agentic-commerce | PR adding one line under "Ecosystem" | Active list (150+ stars) that includes x402 MCP servers |
+| 20 | x402-proxy (github.com/cascade-protocol/x402-proxy) | GitHub discussion | `curl` for x402 with an MCP stdio proxy; offer the endpoint as a live example |
+| 21 | MCPay (github.com/microchipgnu/mcpay) | GitHub issue | Builds and lists monetized MCP servers |
+
+**Message for 16, 17, 20, 21**
+
+> Hi, I run Counterparty MCP, an open-source remote MCP server that gives agents a trust check on a company before paying or onboarding it: OFAC sanctions, SEC filing red flags, XBRL financials and GLEIF LEI, with a one-call brief for $0.15 and single checks from $0.01. It's x402 over MCP with USDC on Base: no signup or key, settle-on-success, no double charges. Could it be listed in [platform]'s catalog? Endpoint: https://counterparty-mcp.7eeshan.workers.dev/mcp, docs: https://counterparty-mcp.7eeshan.workers.dev/llms.txt, source: https://github.com/7eeeshan/counterparty-mcp. Happy to adapt the metadata or send a PR.
+
+**Line for 18, 19**
+
+> [Counterparty MCP](https://github.com/7eeeshan/counterparty-mcp) - Pay-per-call counterparty due diligence for agents: OFAC SDN sanctions screening, SEC EDGAR filings with 8-K red-flag detection, XBRL financials and GLEIF LEI lookup. Remote MCP, x402 USDC on Base, open source.
+
+**Competitor to know about:** Strale (strale.dev) sells business-data and compliance APIs to agents with x402, including sanctions screening and KYB, and has an MCP server. Don't pitch it as a partner. When asked how this differs: one remote MCP endpoint with no signup, open source, SEC 8-K red-flag decoding, and a single brief where each risk flag links to its government source.
+
 Track replies in a simple sheet with these columns: date sent, channel, reply, tried it (y/n), paid (y/n).
 
 ---
