@@ -8,7 +8,7 @@
  * The parsed index is kept in isolate memory and refreshed every 6 hours, so most calls do zero upstream I/O.
  */
 import { cachedFetch, UpstreamError } from "./http";
-import { nameScore, normalizeName } from "./match";
+import { normalizeName, scoreNormalized } from "./match";
 
 export const SDN_URL = "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.CSV";
 export const ALT_URL = "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/ALT.CSV";
@@ -83,13 +83,35 @@ export function buildIndex(sdnCsv: string, altCsv: string): SdnEntry[] {
   return [...byId.values()];
 }
 
-let cache: { at: number; entries: SdnEntry[]; normalized: { e: SdnEntry; names: string[] }[] } | null = null;
+/**
+ * Index storage. Downloading + parsing ~7 MB of CSV is too slow to do inside a paid request,
+ * so a cron trigger (see index.ts `scheduled`) calls refreshSdnIndex() every 6 hours and stores a
+ * compact JSON index in KV. Requests read that index (one KV read, then cached in isolate memory).
+ * If KV is empty (first deploy, before the cron has run) the request falls back to a direct download.
+ */
+export const SDN_KV_KEY = "ofac:sdn-index:v1";
+const DOWNLOAD_TIMEOUT_MS = 120_000;
 
-export async function loadSdn(fetchImpl: typeof fetch = fetch, now = Date.now()) {
-  if (cache && now - cache.at < REFRESH_MS) return cache;
+interface StoredIndex {
+  at: number;
+  entries: SdnEntry[];
+}
+
+type Loaded = { at: number; entries: SdnEntry[]; normalized: { e: SdnEntry; names: string[]; norm: string[] }[] };
+let cache: Loaded | null = null;
+
+function toLoaded(idx: StoredIndex): Loaded {
+  return { at: idx.at, entries: idx.entries, normalized: idx.entries.map((e) => {
+      const names = [e.name, ...e.aliases];
+      return { e, names, norm: names.map(normalizeName) };
+    }),
+  };
+}
+
+export async function downloadSdn(fetchImpl: typeof fetch = fetch, now = Date.now()): Promise<StoredIndex> {
   const [s, a] = await Promise.all([
-    cachedFetch(SDN_URL, { ttlSeconds: 21600 }, fetchImpl),
-    cachedFetch(ALT_URL, { ttlSeconds: 21600 }, fetchImpl),
+    cachedFetch(SDN_URL, { ttlSeconds: 21600, timeoutMs: DOWNLOAD_TIMEOUT_MS }, fetchImpl),
+    cachedFetch(ALT_URL, { ttlSeconds: 21600, timeoutMs: DOWNLOAD_TIMEOUT_MS }, fetchImpl),
   ]);
   if (!s.ok) throw new UpstreamError("ofac_sdn", s.status);
   if (!a.ok) throw new UpstreamError("ofac_alt", a.status);
@@ -98,11 +120,31 @@ export async function loadSdn(fetchImpl: typeof fetch = fetch, now = Date.now())
     // Guard against truncated/garbled downloads silently producing "no match".
     throw new UpstreamError("ofac_sdn", 502, `SDN list looked truncated (${entries.length} rows)`);
   }
-  cache = {
-    at: now,
-    entries,
-    normalized: entries.map((e) => ({ e, names: [e.name, ...e.aliases] })),
-  };
+  for (const e of entries) e.remarks = e.remarks.slice(0, 300); // keep the KV value compact
+  return { at: now, entries };
+}
+
+/** Cron entry point: download, parse, store in KV. Returns the number of entries stored. */
+export async function refreshSdnIndex(kv: KVNamespace, fetchImpl: typeof fetch = fetch): Promise<number> {
+  const idx = await downloadSdn(fetchImpl);
+  await kv.put(SDN_KV_KEY, JSON.stringify(idx));
+  cache = toLoaded(idx);
+  return idx.entries.length;
+}
+
+export async function loadSdn(opts: { kv?: KVNamespace; fetchImpl?: typeof fetch } = {}, now = Date.now()) {
+  if (cache && now - cache.at < REFRESH_MS) return cache;
+  if (opts.kv) {
+    const stored = await opts.kv.get<StoredIndex>(SDN_KV_KEY, "json");
+    // Accept a stored index up to 2 refresh periods old (the cron may have missed a run).
+    if (stored && now - stored.at < 2 * REFRESH_MS) {
+      cache = toLoaded(stored);
+      return cache;
+    }
+  }
+  const idx = await downloadSdn(opts.fetchImpl, now);
+  if (opts.kv) await opts.kv.put(SDN_KV_KEY, JSON.stringify(idx));
+  cache = toLoaded(idx);
   return cache;
 }
 
@@ -123,22 +165,22 @@ export interface SanctionsHit {
 
 export async function screen(
   name: string,
-  opts: { threshold?: number; type?: "entity" | "individual" | "any"; fetchImpl?: typeof fetch } = {},
+  opts: { threshold?: number; type?: "entity" | "individual" | "any"; fetchImpl?: typeof fetch; kv?: KVNamespace } = {},
 ) {
   const threshold = opts.threshold ?? 0.88;
-  const idx = await loadSdn(opts.fetchImpl);
+  const idx = await loadSdn({ kv: opts.kv, fetchImpl: opts.fetchImpl });
   const qn = normalizeName(name);
   const hits: SanctionsHit[] = [];
-  for (const { e, names } of idx.normalized) {
+  for (const { e, names, norm } of idx.normalized) {
     if (opts.type === "entity" && e.type !== "") continue;
     if (opts.type === "individual" && e.type !== "individual") continue;
     let best = 0;
     let bestName = "";
-    for (const n of names) {
-      const s = nameScore(qn, n);
+    for (let i = 0; i < norm.length; i++) {
+      const s = scoreNormalized(qn, norm[i]!);
       if (s > best) {
         best = s;
-        bestName = n;
+        bestName = names[i]!;
       }
     }
     if (best >= threshold) {

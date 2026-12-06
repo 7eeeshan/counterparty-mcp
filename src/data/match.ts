@@ -53,8 +53,11 @@ export function jaroWinkler(a: string, b: string): number {
 
 /** Token-set similarity blended with Jaro-Winkler; order-insensitive ("PUTIN VLADIMIR" == "VLADIMIR PUTIN"). */
 export function nameScore(query: string, candidate: string): number {
-  const q = normalizeName(query);
-  const c = normalizeName(candidate);
+  return scoreNormalized(normalizeName(query), normalizeName(candidate));
+}
+
+/** Same as nameScore but both inputs already normalized (hot path for list screening). */
+export function scoreNormalized(q: string, c: string): number {
   if (!q || !c) return 0;
   if (q === c) return 1;
   const qt = q.split(" ").sort();

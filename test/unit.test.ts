@@ -44,3 +44,30 @@ describe("pricing + discovery", () => {
     expect(pricingJson("https://cp.test", "eip155:8453").tools.screen_sanctions?.usd).toBe(0.02);
   });
 });
+
+import { _resetSdnCache, loadSdn, refreshSdnIndex, SDN_KV_KEY } from "../src/data/ofac";
+import { MemoryKV, mockFetch } from "./helpers";
+
+describe("OFAC index in KV", () => {
+  it("cron refresh stores the index; requests then read KV without downloading", async () => {
+    const kv = new MemoryKV() as unknown as KVNamespace;
+    const m1 = mockFetch();
+    _resetSdnCache();
+    expect(await refreshSdnIndex(kv, m1.impl)).toBe(3);
+    expect((kv as unknown as MemoryKV).store.has(SDN_KV_KEY)).toBe(true);
+    _resetSdnCache();
+    const m2 = mockFetch();
+    const idx = await loadSdn({ kv, fetchImpl: m2.impl });
+    expect(idx.entries.length).toBe(3);
+    expect(m2.calls.length).toBe(0);
+  });
+
+  it("falls back to a direct download when KV is empty and stores the result", async () => {
+    const kv = new MemoryKV() as unknown as KVNamespace;
+    _resetSdnCache();
+    const m = mockFetch();
+    await loadSdn({ kv, fetchImpl: m.impl });
+    expect(m.calls.some((u) => u.endsWith("SDN.CSV"))).toBe(true);
+    expect((kv as unknown as MemoryKV).store.has(SDN_KV_KEY)).toBe(true);
+  });
+});

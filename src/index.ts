@@ -3,6 +3,7 @@ import type { Env } from "./env";
 import { buildServer, type RequestCtx } from "./mcp";
 import { llmsFullTxt, llmsTxt, pricingJson, registryServerJson } from "./discovery";
 import { sha256Hex } from "./payments/paywall";
+import { refreshSdnIndex } from "./data/ofac";
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -72,5 +73,14 @@ export default {
       console.error(JSON.stringify({ evt: "unhandled", path: url.pathname, err: String(e) }));
       return json({ error: "internal_error" }, 500, CORS);
     }
+  },
+
+  /** Cron (wrangler.jsonc "triggers"): refresh the OFAC SDN index in KV every 6 hours. */
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      refreshSdnIndex(env.LEDGER)
+        .then((n) => console.log(JSON.stringify({ evt: "ofac_refresh", entries: n })))
+        .catch((e) => console.error(JSON.stringify({ evt: "ofac_refresh_failed", err: String(e) }))),
+    );
   },
 } satisfies ExportedHandler<Env>;

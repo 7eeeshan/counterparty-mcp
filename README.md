@@ -38,7 +38,7 @@ Prices live in `src/pricing.ts`, the single source of truth that also generates 
  result + _meta["x402/payment-response"] ◀─  Analytics Engine data point + Workers Logs
 ```
 
-There is no database. KV holds the idempotency ledger and counters. Analytics Engine records usage and revenue. The Rate Limiting binding caps each client at 60 requests a minute. The server never holds a private key; it only receives payments to a public address.
+There is no database. KV holds the idempotency ledger, counters, and the OFAC sanctions index, which a cron trigger refreshes every 6 hours. Analytics Engine records usage and revenue. The Rate Limiting binding caps each client at 60 requests a minute. The server never holds a private key; it only receives payments to a public address.
 
 ### Security model
 
@@ -77,6 +77,7 @@ curl -s localhost:8787/llms.txt
 ```bash
 npx wrangler login
 npx wrangler kv namespace create LEDGER     # paste the id into wrangler.jsonc
+# Requires the Workers Paid plan ($5/mo): sanctions screening needs more than the Free plan's 10 ms CPU per request.
 npx wrangler secret put X402_PAY_TO         # your receiving wallet address (public)
 # edit wrangler.jsonc: PUBLIC_BASE_URL, SEC_USER_AGENT (real contact email, required by SEC)
 npm run deploy
@@ -126,7 +127,7 @@ npm run gen:docs -- https://YOUR_DOMAIN eip155:8453
 
 ## Revenue reporting
 
-Every call writes one Analytics Engine data point: `blob1`=tool, `blob2`=outcome, `blob3`=payer, `blob4`=tx hash, `double1`=USD. Query it with the [Analytics Engine SQL API](https://developers.cloudflare.com/analytics/analytics-engine/sql-api/):
+Analytics Engine is optional: enable it in the Cloudflare dashboard, then uncomment `analytics_engine_datasets` in `wrangler.jsonc`. When enabled, every call writes one data point: `blob1`=tool, `blob2`=outcome, `blob3`=payer, `blob4`=tx hash, `double1`=USD. Query it with the [Analytics Engine SQL API](https://developers.cloudflare.com/analytics/analytics-engine/sql-api/):
 
 ```sql
 SELECT blob1 AS tool,

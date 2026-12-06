@@ -86,7 +86,7 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     paid("screen_sanctions", "OFAC SDN screening", async ({ name, type, threshold }) => {
-      const r = await screen(name, { type: type ?? "any", threshold, fetchImpl: rc.fetchImpl });
+      const r = await screen(name, { type: type ?? "any", threshold, fetchImpl: rc.fetchImpl, kv: env.LEDGER });
       return ok({ query: name, potential_match: r.hits.length > 0, ...r, disclaimer: DISCLAIMER });
     }),
   );
@@ -156,7 +156,7 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
       const top = candidates[0];
       if (!top) {
         // Not SEC-registered: still useful as a sanctions + LEI check.
-        const [sanctions, lei] = await Promise.all([screen(query, { fetchImpl: rc.fetchImpl }), leiSearch(query, rc.fetchImpl, 3)]);
+        const [sanctions, lei] = await Promise.all([screen(query, { fetchImpl: rc.fetchImpl, kv: env.LEDGER }), leiSearch(query, rc.fetchImpl, 3)]);
         const flags = [
           ...(sanctions.hits.length ? [{ severity: "high", flag: "potential_ofac_match", evidence: sanctions.hits[0]!.source_url }] : []),
           { severity: "info", flag: "not_sec_registered", evidence: "No match in SEC company_tickers.json" },
@@ -170,7 +170,7 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
         leiSearch(top.name, rc.fetchImpl, 3).catch(() => []),
       ]);
       const names = [top.name, ...f.company.former_names.slice(0, 3)];
-      const screens = await Promise.all(names.map((n) => screen(n, { type: "entity", fetchImpl: rc.fetchImpl })));
+      const screens = await Promise.all(names.map((n) => screen(n, { type: "entity", fetchImpl: rc.fetchImpl, kv: env.LEDGER })));
       const hits = screens.flatMap((s) => s.hits);
 
       const flags: { severity: string; flag: string; evidence: string }[] = [];

@@ -13,18 +13,21 @@
     "X402_ASSET_NAME": "USDC",
     "X402_ASSET_VERSION": "2",
     "X402_FACILITATOR_URL": "https://x402.org/facilitator",
-    "PUBLIC_BASE_URL": "http://localhost:8787",
+    "PUBLIC_BASE_URL": "https://counterparty-mcp.7eeshan.workers.dev",
     "FREE_TRIAL_CALLS_PER_DAY": "3",
     "PAYER_DAILY_SPEND_CAP_USD": "25",
-    "SEC_USER_AGENT": "CounterpartyMCP contact@your-domain.example"
+    "SEC_USER_AGENT": "CounterpartyMCP 7eeshan.22@gmail.com"
   },
 
   // Idempotency ledger + trial counters + cached datasets.
   // Create with: npx wrangler kv namespace create LEDGER  (then paste the id here)
-  "kv_namespaces": [{ "binding": "LEDGER", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }],
+  "kv_namespaces": [{ "binding": "LEDGER", "id": "4dc4c99701714431a0f2f66ad38d86c8" }],
 
-  // Usage metering (cheap, no database). https://developers.cloudflare.com/analytics/analytics-engine/
-  "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "counterparty_mcp_usage" }],
+  // Optional usage metering. Enable Analytics Engine in the Cloudflare dashboard first, then uncomment:
+  // "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "counterparty_mcp_usage" }],
+
+  // Refresh the OFAC sanctions index into KV every 6 hours (keeps the 7 MB download out of paid requests).
+  "triggers": { "crons": ["17 */6 * * *"] },
 
   // Rate limiting binding. https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
   "ratelimits": [
