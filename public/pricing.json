@@ -35,5 +35,5 @@
     }
   },
   "volume": "For >100k calls/month or invoiced billing, contact the operator (see README).",
-  "endpoint": "https://counterparty-mcp.example.workers.dev/mcp"
+  "endpoint": "https://counterparty-mcp.7eeshan.workers.dev/mcp"
 }

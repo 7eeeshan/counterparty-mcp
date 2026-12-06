@@ -3,12 +3,12 @@
 Goal for day 30: 10 outside payers and a go/no-go decision on demand.
 
 ## Days 1-5: Testnet
-- [ ] Cloudflare Workers Paid ($5/mo), KV namespace, receiving wallet (public address only)
+- [x] Cloudflare Workers Paid ($5/mo), KV namespace, receiving wallet (public address only)
 - [ ] Deploy on Base Sepolia; pay for every tool end-to-end with an x402 MCP client and faucet USDC
-- [ ] Live-check SEC, OFAC and GLEIF responses; set a real SEC_USER_AGENT; add a custom domain
+- [x] Live-check SEC, OFAC and GLEIF responses; set a real SEC_USER_AGENT; add a custom domain
 
 ## Days 6-10: Mainnet
-- [ ] Base mainnet vars and CDP API key secrets (see README); per-request CDP auth is built
+- [x] Base mainnet vars and CDP API key secrets (see README); per-request CDP auth is built
 - [ ] Make the first real $0.02 payment yourself and confirm it on BaseScan
 - [ ] Enable Bazaar discovery
 

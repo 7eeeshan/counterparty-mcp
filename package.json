@@ -4,7 +4,8 @@
   "description": "Pay-per-call counterparty due-diligence MCP server (OFAC, SEC EDGAR, GLEIF) on Cloudflare Workers with x402 USDC payments",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler deploy --env mainnet",
+    "deploy:testnet": "wrangler deploy",
     "deploy:mainnet": "wrangler deploy --env mainnet",
     "test": "vitest run",
     "typecheck": "tsc -p .",

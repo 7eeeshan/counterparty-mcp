@@ -80,7 +80,7 @@ npx wrangler kv namespace create LEDGER     # paste the id into wrangler.jsonc
 # Requires the Workers Paid plan ($5/mo): sanctions screening needs more than the Free plan's 10 ms CPU per request.
 npx wrangler secret put X402_PAY_TO         # your receiving wallet address (public)
 # edit wrangler.jsonc: PUBLIC_BASE_URL, SEC_USER_AGENT (real contact email, required by SEC)
-npm run deploy
+npm run deploy:testnet
 ```
 
 Get test USDC from the Circle faucet, then pay for a call with any x402-capable MCP client. Examples include the `@x402/mcp` client wrappers and Cloudflare Agents' `withX402Client`. Confirm the transaction on Base Sepolia's explorer.
@@ -95,7 +95,7 @@ npx wrangler secret put CDP_API_KEY_SECRET --env mainnet
 npm run deploy:mainnet
 ```
 
-To go back to testnet, run `npm run deploy`. For reference, the mainnet values are:
+`npm run deploy` now also deploys mainnet. To go back to testnet, run `npm run deploy:testnet`. For reference, the mainnet values are:
 
 | Var | Mainnet value |
 | --- | --- |

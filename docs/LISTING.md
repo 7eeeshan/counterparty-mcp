@@ -1,6 +1,6 @@
 # Marketplace listing copy
 
-Use this text on MCPize, MCP-Hive, Smithery, Glama, PulseMCP, mcp.so and mcpservers.org. Replace `YOUR_DOMAIN`.
+Use this text on MCPize, MCP-Hive, Smithery, Glama, PulseMCP, mcp.so and mcpservers.org.
 
 ## Name
 Counterparty MCP
@@ -34,9 +34,9 @@ Data: U.S. Treasury OFAC, SEC EDGAR and GLEIF. Informational only, not legal adv
 Finance, Compliance, Business intelligence, Data. Tags: sanctions, ofac, kyb, due-diligence, sec, edgar, xbrl, lei, gleif, x402, pay-per-call
 
 ## Links
-- Endpoint: https://YOUR_DOMAIN/mcp
-- Docs for agents: https://YOUR_DOMAIN/llms.txt
-- Pricing: https://YOUR_DOMAIN/pricing.json
+- Endpoint: https://counterparty-mcp.7eeshan.workers.dev/mcp
+- Docs for agents: https://counterparty-mcp.7eeshan.workers.dev/llms.txt
+- Pricing: https://counterparty-mcp.7eeshan.workers.dev/pricing.json
 
 ## Product Hunt / Show HN title
 Show HN: A $0.15 counterparty check any AI agent can pay for per call (MCP + x402)
