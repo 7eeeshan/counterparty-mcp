@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Env } from "../src/env";
+import { buildIndex, SDN_KV_KEY } from "../src/data/ofac";
 import type { FacilitatorClient, PaymentPayload, PaymentRequirements } from "../src/payments/x402";
 
 (globalThis as any).__TEST__ = true;
@@ -36,7 +37,7 @@ export function makeEnv(over: Partial<Env> = {}): Env {
     PAYER_DAILY_SPEND_CAP_USD: "25",
     SEC_USER_AGENT: "test test@example.com",
     X402_PAY_TO: PAY_TO,
-    LEDGER: new MemoryKV() as unknown as KVNamespace,
+    LEDGER: seededKV() as unknown as KVNamespace,
     ...over,
   };
 }
@@ -146,4 +147,11 @@ export function mockFetch(over: Record<string, () => Response> = {}) {
     return new Response("not found", { status: 404 });
   }) as typeof fetch;
   return { impl, calls };
+}
+
+/** KV pre-loaded with the OFAC index built from fixtures (what `npm run seed:ofac` writes in production). */
+export function seededKV() {
+  const kv = new MemoryKV();
+  kv.store.set(SDN_KV_KEY, JSON.stringify({ at: Date.now(), entries: buildIndex(fx("SDN.CSV"), fx("ALT.CSV")) }));
+  return kv;
 }

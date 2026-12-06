@@ -62,12 +62,11 @@ describe("OFAC index in KV", () => {
     expect(m2.calls.length).toBe(0);
   });
 
-  it("falls back to a direct download when KV is empty and stores the result", async () => {
+  it("fails fast (no download) when the KV index is missing", async () => {
     const kv = new MemoryKV() as unknown as KVNamespace;
     _resetSdnCache();
     const m = mockFetch();
-    await loadSdn({ kv, fetchImpl: m.impl });
-    expect(m.calls.some((u) => u.endsWith("SDN.CSV"))).toBe(true);
-    expect((kv as unknown as MemoryKV).store.has(SDN_KV_KEY)).toBe(true);
+    await expect(loadSdn({ kv, fetchImpl: m.impl })).rejects.toThrow(/not loaded yet/);
+    expect(m.calls.length).toBe(0);
   });
 });

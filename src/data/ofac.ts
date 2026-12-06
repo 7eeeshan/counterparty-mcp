@@ -85,9 +85,10 @@ export function buildIndex(sdnCsv: string, altCsv: string): SdnEntry[] {
 
 /**
  * Index storage. Downloading + parsing ~7 MB of CSV is too slow to do inside a paid request,
- * so a cron trigger (see index.ts `scheduled`) calls refreshSdnIndex() every 6 hours and stores a
+ * so `npm run seed:ofac` (scripts/seed-ofac.ts, run by a GitHub Action every 6 hours) and the Worker cron
+ * (index.ts `scheduled`, best effort) call downloadSdn()/refreshSdnIndex() and stores a
  * compact JSON index in KV. Requests read that index (one KV read, then cached in isolate memory).
- * If KV is empty (first deploy, before the cron has run) the request falls back to a direct download.
+ * Outside Workers (tests, the seed script) loadSdn downloads directly.
  */
 export const SDN_KV_KEY = "ofac:sdn-index:v1";
 const DOWNLOAD_TIMEOUT_MS = 120_000;
@@ -135,15 +136,14 @@ export async function refreshSdnIndex(kv: KVNamespace, fetchImpl: typeof fetch =
 export async function loadSdn(opts: { kv?: KVNamespace; fetchImpl?: typeof fetch } = {}, now = Date.now()) {
   if (cache && now - cache.at < REFRESH_MS) return cache;
   if (opts.kv) {
+    // Requests never download the list: Cloudflare can't reach Treasury's GovCloud S3 host (HTTP 525).
+    // The index is loaded by `npm run seed:ofac` (GitHub Action every 6 h) or by the Worker cron if it can.
     const stored = await opts.kv.get<StoredIndex>(SDN_KV_KEY, "json");
-    // Accept a stored index up to 2 refresh periods old (the cron may have missed a run).
-    if (stored && now - stored.at < 2 * REFRESH_MS) {
-      cache = toLoaded(stored);
-      return cache;
-    }
+    if (!stored) throw new UpstreamError("ofac_index", 503, "Sanctions list not loaded yet");
+    cache = toLoaded(stored);
+    return cache;
   }
   const idx = await downloadSdn(opts.fetchImpl, now);
-  if (opts.kv) await opts.kv.put(SDN_KV_KEY, JSON.stringify(idx));
   cache = toLoaded(idx);
   return cache;
 }

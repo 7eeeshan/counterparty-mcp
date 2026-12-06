@@ -7,7 +7,8 @@
     "deploy": "wrangler deploy",
     "test": "vitest run",
     "typecheck": "tsc -p .",
-    "gen:docs": "tsx scripts/gen-docs.ts"
+    "gen:docs": "tsx scripts/gen-docs.ts",
+    "seed:ofac": "tsx scripts/seed-ofac.ts && wrangler kv key put ofac:sdn-index:v1 --path .ofac-index.json --binding LEDGER --remote"
   },
   "license": "MIT",
   "dependencies": {

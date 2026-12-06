@@ -112,7 +112,7 @@ describe("x402 paywall", () => {
     const rc = { clientIp: "c1", fetchImpl: mockFetch().impl, facilitator: f };
     const p = makePayment("20000");
     await call(env, rc, "screen_sanctions", { name: "Rosneft" }, { "x402/payment": p });
-    (env.LEDGER as unknown as MemoryKV).store.clear();
+    for (const k of [...(env.LEDGER as unknown as MemoryKV).store.keys()]) if (k.startsWith("pay:")) (env.LEDGER as unknown as MemoryKV).store.delete(k);
     const r = await call(env, rc, "screen_sanctions", { name: "Rosneft" }, { "x402/payment": p });
     expect(r.isError).toBe(true);
     expect(r.structuredContent.error).toMatch(/Settlement failed/);
@@ -157,7 +157,7 @@ describe("x402 paywall", () => {
     expect(parse(r).error).toBe("upstream_unavailable");
     expect(calls.verify).toBe(1);
     expect(calls.settle).toBe(0);
-    expect((env.LEDGER as unknown as MemoryKV).store.size).toBe(0);
+    expect([...(env.LEDGER as unknown as MemoryKV).store.keys()].filter((k) => k.startsWith("pay:"))).toEqual([]);
   });
 
   it("enforces the per-payer daily spend cap", async () => {
