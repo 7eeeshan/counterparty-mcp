@@ -131,7 +131,7 @@ export function registryServerJson(baseUrl: string) {
   // Shape follows the official MCP Registry server.json (remote server). Validate with `mcp-publisher validate` before publishing.
   return {
     $schema: "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-    name: "io.github.YOUR_GITHUB_USER/counterparty-mcp",
+    name: "io.github.7eeeshan/counterparty-mcp",
     title: "Counterparty MCP",
     description: "Pay-per-call counterparty checks: OFAC sanctions, SEC red flags, financials, LEI. x402 USDC.",
     version: SERVER_INFO.version,

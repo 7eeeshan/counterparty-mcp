@@ -87,7 +87,15 @@ Get test USDC from the Circle faucet, then pay for a call with any x402-capable 
 
 ### 2. Mainnet (Base)
 
-Change these in `wrangler.jsonc` `vars`:
+The mainnet values are already in `wrangler.jsonc` under `env.mainnet` (same worker name, so the same URL switches over). The whole switch is:
+
+```bash
+npx wrangler secret put CDP_API_KEY_ID --env mainnet
+npx wrangler secret put CDP_API_KEY_SECRET --env mainnet
+npm run deploy:mainnet
+```
+
+To go back to testnet, run `npm run deploy`. For reference, the mainnet values are:
 
 | Var | Mainnet value |
 | --- | --- |

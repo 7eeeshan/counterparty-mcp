@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "deploy:mainnet": "wrangler deploy --env mainnet",
     "test": "vitest run",
     "typecheck": "tsc -p .",
     "gen:docs": "tsx scripts/gen-docs.ts",

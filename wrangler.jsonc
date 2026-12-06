@@ -33,4 +33,32 @@
   "ratelimits": [
     { "name": "RL_IP", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
   ]
+  ,
+  // Real-money config. Deploy with `npm run deploy:mainnet` AFTER setting the CDP secrets:
+  //   npx wrangler secret put CDP_API_KEY_ID --env mainnet
+  //   npx wrangler secret put CDP_API_KEY_SECRET --env mainnet
+  // (X402_PAY_TO is already set on this worker; re-set it only if the mainnet wallet differs.)
+  // Same worker name, so the same URL switches from testnet to mainnet.
+  // Non-inheritable keys (vars, kv, ratelimits, triggers) are repeated on purpose.
+  "env": {
+    "mainnet": {
+      "name": "counterparty-mcp",
+      "vars": {
+        "X402_NETWORK": "eip155:8453",
+        "X402_ASSET": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        "X402_ASSET_NAME": "USD Coin",
+        "X402_ASSET_VERSION": "2",
+        "X402_FACILITATOR_URL": "https://api.cdp.coinbase.com/platform/v2/x402",
+        "PUBLIC_BASE_URL": "https://counterparty-mcp.7eeshan.workers.dev",
+        "FREE_TRIAL_CALLS_PER_DAY": "3",
+        "PAYER_DAILY_SPEND_CAP_USD": "25",
+        "SEC_USER_AGENT": "CounterpartyMCP 7eeshan.22@gmail.com"
+      },
+      "kv_namespaces": [{ "binding": "LEDGER", "id": "4dc4c99701714431a0f2f66ad38d86c8" }],
+      "triggers": { "crons": ["17 */6 * * *"] },
+      "ratelimits": [
+        { "name": "RL_IP", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+      ]
+    }
+  }
 }
