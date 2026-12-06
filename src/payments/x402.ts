@@ -151,7 +151,9 @@ export class FacilitatorClient {
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (typeof this.auth === "string" && this.auth) headers["authorization"] = this.auth;
     else if (typeof this.auth === "function") Object.assign(headers, await this.auth("POST", url));
-    const res = await this.fetchImpl(url, {
+    // Call fetch unbound: Workers throws "Illegal invocation" when fetch runs with `this` set to another object.
+    const doFetch = this.fetchImpl;
+    const res = await doFetch(url, {
       method: "POST",
       headers,
       body: JSON.stringify(body),

@@ -95,6 +95,8 @@ npx wrangler secret put CDP_API_KEY_SECRET --env mainnet
 npm run deploy:mainnet
 ```
 
+First real payment: `npm run pay:test` (see `scripts/pay-test.ts`) signs one $0.02 call with a payer key you set in `PAYER_PRIVATE_KEY`, locally, and prints the BaseScan link.
+
 `npm run deploy` now also deploys mainnet. To go back to testnet, run `npm run deploy:testnet`. For reference, the mainnet values are:
 
 | Var | Mainnet value |

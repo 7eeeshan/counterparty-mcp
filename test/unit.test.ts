@@ -70,3 +70,17 @@ describe("OFAC index in KV", () => {
     expect(m.calls.length).toBe(0);
   });
 });
+
+import { FacilitatorClient } from "../src/payments/x402";
+
+describe("facilitator client", () => {
+  it("calls fetch unbound (Workers throws Illegal invocation otherwise)", async () => {
+    const strictFetch = function (this: unknown) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+      return Promise.resolve(new Response(JSON.stringify({ isValid: true, payer: "0xabc" })));
+    } as unknown as typeof fetch;
+    const c = new FacilitatorClient("https://f.example", undefined, strictFetch);
+    const r = await c.verify({} as any, {} as any);
+    expect(r.isValid).toBe(true);
+  });
+});
