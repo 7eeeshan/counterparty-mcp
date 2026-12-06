@@ -13,7 +13,7 @@ Everything here is ready to paste. Post and send it yourself, from your own acco
 
 Post at https://news.ycombinator.com/submit. Put the website in the URL field and leave the text field empty. Then add the first comment below straight away. HN favours a short title, a link you can try, and the maker explaining it in the comments.
 
-**Title** (77 characters)
+**Title** (78 characters; HN allows 80)
 Show HN: Counterparty MCP – sanctions and SEC checks an AI agent pays per call
 
 **URL**
