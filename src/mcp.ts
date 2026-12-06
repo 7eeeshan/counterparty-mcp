@@ -11,7 +11,7 @@ import { leiByCode, leiSearch, parents } from "./data/gleif";
 import { UpstreamError } from "./data/http";
 import { bazaarExtension, EXAMPLES, shapeToJsonSchema } from "./payments/bazaar";
 
-export const SERVER_INFO = { name: "counterparty-mcp", version: "0.1.0" };
+export const SERVER_INFO = { name: "counterparty-mcp", version: "0.1.1" };
 
 export interface RequestCtx {
   clientIp: string;

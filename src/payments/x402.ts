@@ -23,6 +23,7 @@ export interface ResourceInfo {
   mimeType: string;
   serviceName?: string;
   tags?: string[];
+  iconUrl?: string;
 }
 
 export interface PaymentRequirements {
@@ -80,7 +81,7 @@ export const SERVICE_TAGS = ["sanctions", "ofac", "kyb", "due-diligence", "sec",
 /** For MCP the resource is the server endpoint; the tool is identified by extensions.bazaar.info.input.toolName. */
 export function resourceFor(env: Env, description: string): ResourceInfo {
   const base = (env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
-  return { url: `${base}/mcp`, description, mimeType: "application/json", serviceName: SERVICE_NAME, tags: SERVICE_TAGS };
+  return { url: `${base}/mcp`, description, mimeType: "application/json", serviceName: SERVICE_NAME, tags: SERVICE_TAGS, iconUrl: `${base}/icon.png` };
 }
 
 export function requirementsFor(env: Env, tool: ToolName): PaymentRequirements {

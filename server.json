@@ -3,8 +3,8 @@
   "name": "io.github.7eeeshan/counterparty-mcp",
   "title": "Counterparty MCP",
   "description": "Pay-per-call counterparty checks: OFAC sanctions, SEC red flags, financials, LEI. x402 USDC.",
-  "version": "0.1.0",
-  "websiteUrl": "https://counterparty-mcp.7eeshan.workers.dev/llms.txt",
+  "version": "0.1.1",
+  "websiteUrl": "https://counterparty-mcp.7eeshan.workers.dev",
   "remotes": [
     {
       "type": "streamable-http",

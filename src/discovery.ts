@@ -135,7 +135,55 @@ export function registryServerJson(baseUrl: string) {
     title: "Counterparty MCP",
     description: "Pay-per-call counterparty checks: OFAC sanctions, SEC red flags, financials, LEI. x402 USDC.",
     version: SERVER_INFO.version,
-    websiteUrl: `${baseUrl}/llms.txt`,
+    websiteUrl: baseUrl,
     remotes: [{ type: "streamable-http", url: `${baseUrl}/mcp` }],
   };
+}
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Human-readable landing page for directory reviewers and developers. */
+export function landingHtml(baseUrl: string, network: string): string {
+  const chain = network === "eip155:8453" ? "Base" : network === "eip155:84532" ? "Base Sepolia (testnet)" : network;
+  const rows = (Object.keys(PRICES) as ToolName[])
+    .map((t) => `<tr><td><code>${t}</code></td><td>${PRICES[t].usd === 0 ? "Free" : "$" + PRICES[t].usd.toFixed(2)}</td><td>${esc(TOOL_DOCS[t].summary)}</td></tr>`)
+    .join("\n");
+  const config = esc(JSON.stringify({ mcpServers: { counterparty: { type: "http", url: `${baseUrl}/mcp` } } }, null, 2));
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Counterparty MCP: pay-per-call due diligence for AI agents</title>
+<meta name="description" content="OFAC sanctions screening, SEC red-flag filings, financials and LEI checks for AI agents. Pay per call in USDC via x402.">
+<link rel="icon" href="/icon.png">
+<style>
+:root{color-scheme:light dark;--fg:#14213d;--muted:#5c677d;--bg:#fff;--card:#f4f6fa;--accent:#0f2b5c}
+@media (prefers-color-scheme:dark){:root{--fg:#e8ecf3;--muted:#9aa5b8;--bg:#0d1420;--card:#162033;--accent:#8fb4ff}}
+body{font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--fg);background:var(--bg);margin:0}
+main{max-width:860px;margin:0 auto;padding:40px 20px 60px}
+header{display:flex;gap:16px;align-items:center}header img{width:56px;height:56px;border-radius:12px}
+h1{font-size:28px;margin:0}h2{font-size:19px;margin-top:36px}p.lead{color:var(--muted);font-size:18px}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;padding:10px 8px;border-bottom:1px solid var(--card);vertical-align:top}
+td:nth-child(2){white-space:nowrap;font-variant-numeric:tabular-nums}
+pre,code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}pre{background:var(--card);padding:14px;border-radius:8px;overflow:auto}
+a{color:var(--accent)}ul{padding-left:20px}small{color:var(--muted)}
+</style></head><body><main>
+<header><img src="/icon.png" alt=""><div><h1>Counterparty MCP</h1><small>Remote MCP server · Streamable HTTP · x402 payments on ${esc(chain)}</small></div></header>
+<p class="lead">Before your agent pays, onboards or signs with a company, check it. Sanctions, SEC red flags, financials and LEI status from official public data, paid per call in USDC. No account or API key.</p>
+<h2>Tools and prices</h2>
+<table><thead><tr><th>Tool</th><th>Price</th><th>What it returns</th></tr></thead><tbody>
+${rows}
+</tbody></table>
+<p><small>You're only charged when a call succeeds. Retrying with the same payment never charges twice. Basic tools include a few free trial calls a day.</small></p>
+<h2>Connect</h2>
+<p>Endpoint: <code>${esc(baseUrl)}/mcp</code></p>
+<pre>${config}</pre>
+<p>Paid tools follow the x402 MCP transport: an unpaid call returns a payment challenge, and an x402-capable client signs a USDC authorization and retries.</p>
+<h2>For agents and developers</h2>
+<ul>
+<li><a href="/llms.txt">llms.txt</a> and <a href="/llms-full.txt">llms-full.txt</a>: tool docs for agents</li>
+<li><a href="/pricing.json">pricing.json</a>: machine-readable prices</li>
+<li><a href="/.well-known/mcp/server.json">server.json</a>: listed in the official MCP Registry as <code>io.github.7eeeshan/counterparty-mcp</code></li>
+</ul>
+<h2>Data and limits</h2>
+<p>Data comes from the U.S. Treasury OFAC SDN list, SEC EDGAR and GLEIF. Results are informational screening, not legal advice; confirm potential matches against the cited source. Rate limit: 60 requests a minute per client.</p>
+</main></body></html>`;
 }

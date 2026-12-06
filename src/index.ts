@@ -1,7 +1,8 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { Env } from "./env";
 import { buildServer, type RequestCtx } from "./mcp";
-import { llmsFullTxt, llmsTxt, pricingJson, registryServerJson } from "./discovery";
+import { landingHtml, llmsFullTxt, llmsTxt, pricingJson, registryServerJson } from "./discovery";
+import { ICON_PNG_BASE64 } from "./icon";
 import { sha256Hex } from "./payments/paywall";
 import { refreshSdnIndex } from "./data/ofac";
 
@@ -65,7 +66,15 @@ export default {
         case "/health":
           return json({ ok: true, network: env.X402_NETWORK, payTo_configured: /^0x[0-9a-fA-F]{40}$/.test(env.X402_PAY_TO ?? "") });
         case "/":
+          // Browsers get the landing page; agents and tools that don't ask for HTML get llms.txt.
+          if ((request.headers.get("accept") ?? "").includes("text/html")) {
+            return new Response(landingHtml(base, env.X402_NETWORK), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
+          }
           return Response.redirect(`${base}/llms.txt`, 302);
+        case "/icon.png":
+          return new Response(Uint8Array.from(atob(ICON_PNG_BASE64), (c) => c.charCodeAt(0)), {
+            headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", ...CORS },
+          });
         default:
           return json({ error: "not_found" }, 404);
       }

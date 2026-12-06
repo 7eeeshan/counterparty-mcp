@@ -1,6 +1,6 @@
 {
   "name": "counterparty-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Pay-per-call counterparty due-diligence MCP server (OFAC, SEC EDGAR, GLEIF) on Cloudflare Workers with x402 USDC payments",
   "scripts": {
     "dev": "wrangler dev",
