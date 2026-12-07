@@ -36,7 +36,7 @@ import {
   precheck,
   requirementsFor,
 } from "./x402";
-import { meter } from "../metering";
+import { errCode, meter } from "../metering";
 
 export interface PaidCallContext {
   env: Env;
@@ -107,7 +107,7 @@ export async function runPaid(ctx: PaidCallContext, exec: () => Promise<CallTool
 
   if (price.usd === 0) {
     const r = await exec();
-    meter(env, { tool, outcome: r.isError ? "error" : "free", usd: 0, payer: ctx.clientIp });
+    meter(env, { tool, outcome: r.isError ? "error" : "free", usd: 0, payer: ctx.clientIp, code: errCode(r) });
     return r;
   }
 
@@ -126,7 +126,7 @@ export async function runPaid(ctx: PaidCallContext, exec: () => Promise<CallTool
       if (used < trialLimit) {
         await env.LEDGER.put(key, String(used + 1), { expirationTtl: 2 * 24 * 3600 });
         const r = await exec();
-        meter(env, { tool, outcome: r.isError ? "error" : "trial", usd: 0, payer: ctx.clientIp });
+        meter(env, { tool, outcome: r.isError ? "error" : "trial", usd: 0, payer: ctx.clientIp, code: errCode(r) });
         return { ...r, _meta: { ...(r._meta ?? {}), "trial/remaining-today": trialLimit - used - 1 } };
       }
     }
@@ -199,7 +199,7 @@ export async function runPaid(ctx: PaidCallContext, exec: () => Promise<CallTool
   if (result.isError) {
     // Never settle for a failed call: the signed authorization simply expires unused.
     await env.LEDGER.delete(ledgerKey);
-    meter(env, { tool, outcome: "error", usd: 0, payer });
+    meter(env, { tool, outcome: "error", usd: 0, payer, code: errCode(result) });
     return result;
   }
 

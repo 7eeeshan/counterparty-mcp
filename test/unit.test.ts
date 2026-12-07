@@ -84,3 +84,32 @@ describe("facilitator client", () => {
     expect(r.isValid).toBe(true);
   });
 });
+
+import { errCode, flushStats, meter, _pendingStats } from "../src/metering";
+import { makeEnv } from "./helpers";
+describe("usage stats", () => {
+  it("aggregates counts per tool/outcome/error code into a daily KV doc, without queries or payers", async () => {
+    const env = makeEnv();
+    _pendingStats().clear();
+    meter(env, { tool: "lei_lookup", outcome: "error", usd: 0, payer: "0xabc", code: "not_found" });
+    meter(env, { tool: "lei_lookup", outcome: "error", usd: 0, payer: "0xdef", code: "not_found" });
+    meter(env, { tool: "screen_sanctions", outcome: "paid", usd: 0.02, payer: "0xabc", tx: "0x1" });
+    const now = Date.parse("2026-12-07T10:00:00Z");
+    await flushStats(env, now);
+    meter(env, { tool: "screen_sanctions", outcome: "payment_required", usd: 0, payer: "x" });
+    await flushStats(env, now);
+    const doc = (await env.LEDGER.get("stats:2026-12-07", "json")) as { counts: Record<string, number> };
+    expect(doc.counts).toEqual({
+      "lei_lookup|error|not_found": 2,
+      "screen_sanctions|paid": 1,
+      revenue_micro_usd: 20000,
+      "screen_sanctions|payment_required": 1,
+    });
+    expect(JSON.stringify(doc)).not.toMatch(/0xabc|0x1"/);
+  });
+  it("extracts error codes safely", () => {
+    expect(errCode({ isError: true, content: [{ type: "text", text: '{"error":"not_found"}' }] })).toBe("not_found");
+    expect(errCode({ isError: true, content: [{ type: "text", text: "boom" }] })).toBe("unknown");
+    expect(errCode({ isError: false, content: [] })).toBeUndefined();
+  });
+});

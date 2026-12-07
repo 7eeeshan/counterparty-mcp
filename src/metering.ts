@@ -6,6 +6,45 @@ export interface UsageEvent {
   usd: number;
   payer: string;
   tx?: string;
+  /** Error code for failed calls (e.g. not_found, upstream_unavailable); never the query itself. */
+  code?: string;
+}
+
+/** Pulls the `error` code out of a tool error result, for miss analytics. */
+export function errCode(r: { isError?: boolean; content?: unknown }): string | undefined {
+  if (!r.isError) return undefined;
+  try {
+    const c = (r.content as { type: string; text?: string }[] | undefined)?.[0];
+    const code = c?.text ? (JSON.parse(c.text) as { error?: unknown }).error : undefined;
+    return typeof code === "string" && /^[a-z_]{1,40}$/.test(code) ? code : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+// Per-isolate counters, flushed to KV after each MCP request (see flushStats). Counts only:
+// tool, outcome and error code. No names, queries, IPs or payer addresses are stored.
+const pending = new Map<string, number>();
+export const STATS_PREFIX = "stats:";
+
+/** Adds this isolate's pending counts into the day's KV aggregate. Best effort: analytics only. */
+export async function flushStats(env: Env, now = Date.now()): Promise<void> {
+  if (pending.size === 0) return;
+  const batch = new Map(pending);
+  pending.clear();
+  const key = STATS_PREFIX + new Date(now).toISOString().slice(0, 10);
+  try {
+    const cur = ((await env.LEDGER.get(key, "json")) as { counts?: Record<string, number> } | null)?.counts ?? {};
+    for (const [k, n] of batch) cur[k] = (cur[k] ?? 0) + n;
+    await env.LEDGER.put(key, JSON.stringify({ counts: cur, updated: new Date(now).toISOString() }), { expirationTtl: 120 * 24 * 3600 });
+  } catch {
+    // concurrent writes or KV hiccups may drop a few counts; never fail a request over analytics
+  }
+}
+
+/** Test hook. */
+export function _pendingStats() {
+  return pending;
 }
 
 /**
@@ -24,5 +63,8 @@ export function meter(env: Env, e: UsageEvent) {
   } catch {
     // metering must never break a paid call
   }
+  const k = `${e.tool}|${e.outcome}${e.code ? `|${e.code}` : ""}`;
+  pending.set(k, (pending.get(k) ?? 0) + 1);
+  if (e.usd > 0) pending.set("revenue_micro_usd", (pending.get("revenue_micro_usd") ?? 0) + Math.round(e.usd * 1e6));
   console.log(JSON.stringify({ evt: "usage", ...e }));
 }

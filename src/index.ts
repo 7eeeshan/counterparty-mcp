@@ -5,6 +5,7 @@ import { landingHtml, llmsFullTxt, llmsTxt, pricingJson, registryServerJson } fr
 import { ICON_PNG_BASE64 } from "./icon";
 import { sha256Hex } from "./payments/paywall";
 import { refreshSdnIndex } from "./data/ofac";
+import { flushStats } from "./metering";
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -37,7 +38,7 @@ export async function handleMcp(request: Request, env: Env, rc: RequestCtx): Pro
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const base = env.PUBLIC_BASE_URL?.replace(/\/$/, "") || url.origin;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -54,7 +55,11 @@ export default {
     try {
       switch (url.pathname) {
         case "/mcp":
-          return await handleMcp(request, env, { clientIp: clientId });
+        {
+          const res = await handleMcp(request, env, { clientIp: clientId });
+          ctx?.waitUntil?.(flushStats(env));
+          return res;
+        }
         case "/llms.txt":
           return new Response(llmsTxt(base, env.X402_NETWORK), { headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
         case "/llms-full.txt":

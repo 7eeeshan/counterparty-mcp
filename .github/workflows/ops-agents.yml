@@ -2,6 +2,7 @@
 #   health   - every 3 h: 34 live production checks (site, MCP protocol, prices, payment security, limits)
 #   revenue  - USDC balance and payments received on Base in the last 24 h (read-only)
 #   outreach - state of every directory listing request / PR, and any human replies
+#   usage    - 7-day funnel from the Worker's KV usage counts: calls, asked-to-pay, paid, misses
 #   report   - updates the "Ops dashboard" issue; opens an alert issue when health fails
 # (The OFAC sanctions refresh runs separately in refresh-ofac.yml, every 6 h.)
 name: Ops agents
@@ -68,8 +69,26 @@ jobs:
         with:
           name: outreach
           path: outreach.md
+  usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          node scripts/ops/usage.mjs || echo "### Usage: check failed" > usage.md
+        env:
+          OUT: usage.md
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usage
+          path: usage.md
   report:
-    needs: [health, revenue, outreach]
+    needs: [health, revenue, outreach, usage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -89,7 +108,7 @@ jobs:
             echo
             echo "Updated $(date -u '+%Y-%m-%d %H:%M UTC') by the Ops agents workflow ([run]($RUN_URL))."
             echo
-            for f in health.md revenue.md outreach.md; do
+            for f in health.md revenue.md usage.md outreach.md; do
               if [ -f "$f" ]; then cat "$f"; else echo "### ${f%.md}: no result"; fi
               echo
             done

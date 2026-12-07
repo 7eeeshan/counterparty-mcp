@@ -1,0 +1,46 @@
+// Usage agent: reads the daily usage aggregates the Worker writes to KV (stats:YYYY-MM-DD) for the
+// last 7 days and summarises the funnel: calls, payment challenges, paid calls, misses by error code.
+// Needs CLOUDFLARE_API_TOKEN (KV read) and CLOUDFLARE_ACCOUNT_ID. Aggregates hold counts only.
+import fs from "node:fs";
+const NS = process.env.KV_NAMESPACE_ID ?? "4dc4c99701714431a0f2f66ad38d86c8";
+const { CLOUDFLARE_API_TOKEN: TOKEN, CLOUDFLARE_ACCOUNT_ID: ACCOUNT } = process.env;
+const DAYS = Number(process.env.DAYS ?? 7);
+const write = (md) => {
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
+  fs.writeFileSync(process.env.OUT ?? "usage.md", md + "\n");
+  console.log(md);
+};
+if (!TOKEN || !ACCOUNT) {
+  write("### Usage: not available (Cloudflare secrets missing)");
+  process.exit(0);
+}
+const totals = {};
+const perDay = [];
+for (let i = DAYS - 1; i >= 0; i--) {
+  const day = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/storage/kv/namespaces/${NS}/values/stats:${day}`, {
+    headers: { authorization: `Bearer ${TOKEN}` },
+  });
+  const counts = r.ok ? ((await r.json().catch(() => ({}))).counts ?? {}) : {};
+  let calls = 0;
+  for (const [k, n] of Object.entries(counts)) {
+    totals[k] = (totals[k] ?? 0) + n;
+    if (k !== "revenue_micro_usd") calls += n;
+  }
+  perDay.push({ day, calls, paid: Object.entries(counts).filter(([k]) => k.endsWith("|paid")).reduce((a, [, n]) => a + n, 0) });
+}
+const sum = (re) => Object.entries(totals).filter(([k]) => re.test(k)).reduce((a, [, n]) => a + n, 0);
+const tools = [...new Set(Object.keys(totals).filter((k) => k.includes("|")).map((k) => k.split("|")[0]))].sort();
+const row = (t) => {
+  const g = (o) => totals[`${t}|${o}`] ?? 0;
+  const errs = Object.entries(totals).filter(([k]) => k.startsWith(`${t}|error`));
+  return `| ${t} | ${g("free") + g("trial")} | ${g("payment_required")} | ${g("paid")} | ${errs.map(([k, n]) => `${k.split("|")[2] ?? "error"} ×${n}`).join(", ") || "0"} |`;
+};
+const md = [
+  `### Usage (last ${DAYS} days): ${sum(/\|/)} tool calls, ${sum(/\|payment_required$/)} payment challenges, ${sum(/\|paid$/)} paid, $${((totals.revenue_micro_usd ?? 0) / 1e6).toFixed(2)} settled`,
+  "",
+  ...(tools.length
+    ? ["| Tool | Free/trial | Asked to pay | Paid | Misses / errors |", "|---|---|---|---|---|", ...tools.map(row), "", `Per day: ${perDay.map((d) => `${d.day.slice(5)} ${d.calls}/${d.paid}`).join(" · ")} (calls/paid)`]
+    : ["No tool calls recorded yet."]),
+].join("\n");
+write(md);
