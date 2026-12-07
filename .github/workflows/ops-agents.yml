@@ -43,7 +43,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/ops/revenue.mjs || echo "### Revenue: check failed (RPC unavailable)" > revenue.md
+      - run: |
+          node scripts/ops/revenue.mjs || echo "### Revenue: check failed (RPC unavailable)" > revenue.md
         env:
           OUT: revenue.md
       - uses: actions/upload-artifact@v4
@@ -58,7 +59,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/ops/outreach.mjs || echo "### Outreach: check failed" > outreach.md
+      - run: |
+          node scripts/ops/outreach.mjs || echo "### Outreach: check failed" > outreach.md
         env:
           OUT: outreach.md
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
