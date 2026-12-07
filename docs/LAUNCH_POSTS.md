@@ -1,11 +1,9 @@
 # Launch posts: final, ready to publish
 
-## Before you post (10 minutes)
+## Before you post
 
-1. **Deploy the latest version** so the website shows the landing page, not a redirect:
-   `git pull` then `npm run deploy` in your project folder.
-2. **Check it:** open https://counterparty-mcp.7eeshan.workers.dev in a browser. You should see the page with the shield icon and price table.
-3. **Strongly recommended: one real paid call** (`npm run pay:test` with about $1 USDC on Base in the test wallet). Readers will try paying. Proving one settlement first means you're not debugging live in front of HN.
+1. **Check the site:** open https://counterparty-mcp.7eeshan.workers.dev in a browser. You should see the page with the shield icon and price table.
+2. **Strongly recommended: one real paid call** (`npm run pay:test` with about $1 USDC on Base in the test wallet). Readers will try paying. Proving one settlement first means you're not debugging live in front of HN.
 
 ## When to post
 
