@@ -34,7 +34,8 @@ for (const [label, repo, n] of TRACKED) {
       state = pr.merged ? "merged" : pr.state;
     }
     const last = humans.at(-1) ?? bots.at(-1);
-    const latest = last ? `${last.user.login}: ${last.body.replace(/\s+/g, " ").replace(/<!--.*?-->/g, "").slice(0, 120)}` : "";
+    // Third-party comment text is untrusted: show only a sanitized author and a link, never the body.
+    const latest = last ? `\`${String(last.user.login).replace(/[^A-Za-z0-9_.\[\]-]/g, "")}\` [comment](${last.html_url})` : "";
     rows.push({ label, url: it.html_url, state, humans: humans.length, bots: bots.length, latest });
   } catch (e) {
     rows.push({ label, url: `https://github.com/${repo}/issues/${n}`, state: "error", humans: 0, bots: 0, latest: String(e.message) });
