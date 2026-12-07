@@ -1,0 +1,37 @@
+# Morning revenue report: every day at 08:00 Dubai time (04:00 UTC) post the wallet balance and the
+# last 24 h of payments as a comment on the "Daily revenue" issue, mentioning the owner so GitHub
+# sends an email / mobile notification.
+name: Daily revenue report
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  issues: write
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          node scripts/ops/revenue.mjs || echo "### Revenue: check failed today (Base RPC unavailable); it will retry tomorrow." > revenue.md
+        env:
+          OUT: revenue.md
+      - name: Post to the Daily revenue issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          { echo "Good morning @$OWNER, here is today's revenue report ($(date -u '+%Y-%m-%d'))."; echo; cat revenue.md; } > comment.md
+          num=$(gh issue list -R "$REPO" --state open --search "in:title \"Daily revenue\"" --json number --jq '.[0].number // empty')
+          if [ -z "$num" ]; then
+            gh issue create -R "$REPO" --title "Daily revenue" --body "Each morning at 08:00 Dubai time the revenue agent posts the USDC wallet balance and the payments received in the last 24 hours here."
+            num=$(gh issue list -R "$REPO" --state open --search "in:title \"Daily revenue\"" --json number --jq '.[0].number')
+          fi
+          gh issue comment "$num" -R "$REPO" --body-file comment.md
