@@ -31,7 +31,7 @@ jobs:
           { echo "Good morning @$OWNER, here is today's revenue report ($(date -u '+%Y-%m-%d'))."; echo; cat revenue.md; } > comment.md
           num=$(gh issue list -R "$REPO" --state open --search "in:title \"Daily revenue\"" --json number --jq '.[0].number // empty')
           if [ -z "$num" ]; then
-            gh issue create -R "$REPO" --title "Daily revenue" --body "Each morning at 08:00 Dubai time the revenue agent posts the USDC wallet balance and the payments received in the last 24 hours here."
-            num=$(gh issue list -R "$REPO" --state open --search "in:title \"Daily revenue\"" --json number --jq '.[0].number')
+            url=$(gh issue create -R "$REPO" --title "Daily revenue" --body "Each morning at 08:00 Dubai time the revenue agent posts the USDC wallet balance and the payments received in the last 24 hours here.")
+            num="${url##*/}"
           fi
           gh issue comment "$num" -R "$REPO" --body-file comment.md
