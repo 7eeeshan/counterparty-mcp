@@ -163,6 +163,10 @@ Title: *Building a paid MCP server on Cloudflare Workers with x402 micropayments
 | Glama | Listed, claimed, Docker check passing |
 | awesome-mcp-servers | PR #21947 open |
 | mcp.so | Request filed (issue #9041 on chatmcp/mcpso) |
+| ATXP | Listing request filed (atxp-dev/atxp issue #17) |
+| Gatefare | Listing request filed (gatefareio/mcp-server issue #9) |
+| gold-402 | PR #581 open (note: their probe expects HTTP 402; ours is in the MCP result) |
+| awesome-agentic-commerce | PR #972 open |
 | PulseMCP | Submissions paused; it ingests the official registry automatically |
 | Smithery | Closed to new submissions since Oct 31, 2026 (curated only) |
 | x402 Bazaar / Agentic Market | Automatic after the first settled mainnet payment through the CDP facilitator |

@@ -15,6 +15,39 @@ Prices live in `src/pricing.ts`, the single source of truth that also generates 
 
 > Informational screening from public government data. Not legal advice and not a substitute for a regulated KYC/AML program.
 
+## Use it
+
+The hosted server is live on Base mainnet. Nothing to install and no account:
+
+- **Endpoint (Streamable HTTP):** `https://counterparty-mcp.7eeshan.workers.dev/mcp`
+- **Agent docs:** [`/llms.txt`](https://counterparty-mcp.7eeshan.workers.dev/llms.txt) · **Prices:** [`/pricing.json`](https://counterparty-mcp.7eeshan.workers.dev/pricing.json)
+- **Listed on:** the [official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.7eeeshan/counterparty-mcp) (`io.github.7eeeshan/counterparty-mcp`) and [Glama](https://glama.ai/mcp/servers/7eeeshan/counterparty-mcp)
+
+Clients that support remote servers can add the URL directly. For stdio-only clients (such as Claude Desktop), proxy it:
+
+```json
+{
+  "mcpServers": {
+    "counterparty": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://counterparty-mcp.7eeshan.workers.dev/mcp"]
+    }
+  }
+}
+```
+
+`resolve_company` is always free, and the four basic tools include a few free calls a day. Beyond that, a paid call returns an x402 payment challenge inside the tool result; an x402-capable client (for example the `@x402/mcp` wrappers or Cloudflare Agents' `withX402Client`) signs a USDC authorization on Base and retries. Payment settles only if the tool succeeds.
+
+Try it from a shell:
+
+```bash
+curl -s https://counterparty-mcp.7eeshan.workers.dev/mcp \
+  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"resolve_company","arguments":{"query":"Apple"}}}'
+```
+
+The rest of this README covers running your own copy.
+
 ## Architecture
 
 ```
@@ -38,7 +71,7 @@ Prices live in `src/pricing.ts`, the single source of truth that also generates 
  result + _meta["x402/payment-response"] ◀─  Analytics Engine data point + Workers Logs
 ```
 
-There is no database. KV holds the idempotency ledger, counters, and the OFAC sanctions index, which a cron trigger refreshes every 6 hours. Analytics Engine records usage and revenue. The Rate Limiting binding caps each client at 60 requests a minute. The server never holds a private key; it only receives payments to a public address.
+There is no database. KV holds the idempotency ledger, counters, and the OFAC sanctions index. A cron trigger tries to refresh the index every 6 hours; Treasury's download is not always reachable from Workers, so `npm run seed:ofac` builds the index locally and uploads it to KV. Analytics Engine (optional) records usage and revenue. The Rate Limiting binding caps each client at 60 requests a minute. The server never holds a private key; it only receives payments to a public address.
 
 ### Security model
 
@@ -55,7 +88,7 @@ There is no database. KV holds the idempotency ledger, counters, and the OFAC sa
 ```bash
 npm install
 cp .dev.vars.example .dev.vars        # set X402_PAY_TO to your receiving address
-npm test                              # 29 tests: payments, replay, idempotency, tools
+npm test                              # 34 tests: payments, replay, idempotency, tools
 npm run dev                           # http://localhost:8787
 ```
 
@@ -179,6 +212,6 @@ test/                   Vitest suite with fixtures and a fake facilitator
 
 ## Known limits
 
-- Live upstream calls to SEC, OFAC and GLEIF were not exercised in the build sandbox (its network blocks those hosts). Unit tests use fixtures built from the documented formats. Run a live check on testnet before launch.
+- Unit tests use fixtures built from the documented SEC, OFAC and GLEIF formats. The live deployment calls the real sources.
 - Sanctions coverage is OFAC SDN only. The EU, UK and UN lists are free to add; OpenSanctions needs a commercial license.
 - Financials and filings cover SEC registrants only. For other companies, the brief still runs sanctions and LEI checks.
