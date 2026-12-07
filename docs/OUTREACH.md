@@ -167,6 +167,10 @@ Title: *Building a paid MCP server on Cloudflare Workers with x402 micropayments
 | Gatefare | Listing request filed (gatefareio/mcp-server issue #9) |
 | gold-402 | PR #581 open (note: their probe expects HTTP 402; ours is in the MCP result) |
 | awesome-agentic-commerce | PR #972 open |
+| x402-proxy | Issue #22 filed (live test target for its MCP proxy) |
+| MCPay | Listing request filed (issue #60) |
+| AgenticCommerce (.NET x402) | Issue #1 filed (interop test target) |
+| OpenClaw #48140 | Skipped: issue is closed |
 | PulseMCP | Submissions paused; it ingests the official registry automatically |
 | Smithery | Closed to new submissions since Oct 31, 2026 (curated only) |
 | x402 Bazaar / Agentic Market | Automatic after the first settled mainnet payment through the CDP facilitator |
