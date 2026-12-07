@@ -1,0 +1,108 @@
+# Ops agents: three scheduled jobs that each run one part of the system, plus a reporter.
+#   health   - every 3 h: 34 live production checks (site, MCP protocol, prices, payment security, limits)
+#   revenue  - USDC balance and payments received on Base in the last 24 h (read-only)
+#   outreach - state of every directory listing request / PR, and any human replies
+#   report   - updates the "Ops dashboard" issue; opens an alert issue when health fails
+# (The OFAC sanctions refresh runs separately in refresh-ofac.yml, every 6 h.)
+name: Ops agents
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: ops-agents
+  cancel-in-progress: false
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ok: ${{ steps.run.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: run
+        continue-on-error: true
+        run: node scripts/ops/health.mjs
+        env:
+          OUT: health.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: health
+          path: health.md
+  revenue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ops/revenue.mjs || echo "### Revenue: check failed (RPC unavailable)" > revenue.md
+        env:
+          OUT: revenue.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: revenue
+          path: revenue.md
+  outreach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/ops/outreach.mjs || echo "### Outreach: check failed" > outreach.md
+        env:
+          OUT: outreach.md
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: outreach
+          path: outreach.md
+  report:
+    needs: [health, revenue, outreach]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Update dashboard issue and alert on failure
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEALTH_OK: ${{ needs.health.outputs.ok }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "## Counterparty MCP: ops dashboard"
+            echo
+            echo "Updated $(date -u '+%Y-%m-%d %H:%M UTC') by the Ops agents workflow ([run]($RUN_URL))."
+            echo
+            for f in health.md revenue.md outreach.md; do
+              if [ -f "$f" ]; then cat "$f"; else echo "### ${f%.md}: no result"; fi
+              echo
+            done
+          } > dashboard.md
+          num=$(gh issue list -R "$REPO" --state open --search "in:title \"Ops dashboard\"" --json number --jq '.[0].number // empty')
+          if [ -z "$num" ]; then
+            gh issue create -R "$REPO" --title "Ops dashboard" --body-file dashboard.md
+          else
+            gh issue edit "$num" -R "$REPO" --body-file dashboard.md
+          fi
+          if [ "$HEALTH_OK" != "true" ]; then
+            open=$(gh issue list -R "$REPO" --state open --search "in:title \"Health alert\"" --json number --jq '.[0].number // empty')
+            if [ -z "$open" ]; then
+              gh issue create -R "$REPO" --title "Health alert: production checks failing" --body-file health.md
+            else
+              gh issue comment "$open" -R "$REPO" --body "Still failing: $RUN_URL"
+            fi
+          fi
