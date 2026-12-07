@@ -57,9 +57,17 @@ export async function leiByCode(lei: string, fetchImpl?: typeof fetch) {
 }
 
 export async function leiSearch(name: string, fetchImpl?: typeof fetch, limit = 5) {
-  const url = `${BASE}/lei-records?filter[fulltext]=${encodeURIComponent(name)}&page[size]=20`;
-  const d = await get(url, fetchImpl);
-  const rows: LeiRecord[] = d?.data ?? [];
+  // filter[fulltext] alone can miss the exact entity (e.g. "Apple Inc" never returns Apple Inc.),
+  // so also query the legal/other-name index and merge, de-duplicated by LEI.
+  const q = encodeURIComponent(name);
+  const [byName, byText] = await Promise.all([
+    get(`${BASE}/lei-records?filter[entity.names]=${q}&page[size]=20`, fetchImpl).catch(() => null),
+    get(`${BASE}/lei-records?filter[fulltext]=${q}&page[size]=20`, fetchImpl),
+  ]);
+  const seen = new Set<string>();
+  const rows: LeiRecord[] = [...(byName?.data ?? []), ...(byText?.data ?? [])].filter((r: LeiRecord) =>
+    seen.has(r.id) ? false : (seen.add(r.id), true),
+  );
   return rows
     .map((r) => ({ ...shape(r), match_score: Math.round(nameScore(name, r.attributes.entity.legalName.name) * 1000) / 1000 }))
     .sort((a, b) => b.match_score - a.match_score)
