@@ -4,7 +4,12 @@
 name: Daily revenue report
 on:
   schedule:
-    - cron: "0 4 * * *"
+    # GitHub may delay or drop scheduled runs, especially on the hour: use odd minutes plus backups.
+    # The job posts at most one report per day.
+    - cron: "13 4 * * *"
+    - cron: "47 4 * * *"
+    - cron: "29 5 * * *"
+    - cron: "11 7 * * *"
   workflow_dispatch: {}
 permissions:
   contents: read
@@ -30,6 +35,10 @@ jobs:
         run: |
           { echo "Good morning @$OWNER, here is today's revenue report ($(date -u '+%Y-%m-%d'))."; echo; cat revenue.md; } > comment.md
           num=$(gh issue list -R "$REPO" --state open --search "in:title \"Daily revenue\"" --json number --jq '.[0].number // empty')
+          today=$(date -u '+%Y-%m-%d')
+          if [ -n "$num" ] && [ "${{ github.event_name }}" = "schedule" ] && gh api "repos/$REPO/issues/$num/comments?per_page=100" --jq '.[].body' | grep -q "revenue report ($today)"; then
+            echo "Already posted today"; exit 0
+          fi
           if [ -z "$num" ]; then
             url=$(gh issue create -R "$REPO" --title "Daily revenue" --body "Each morning at 08:00 Dubai time the revenue agent posts the USDC wallet balance and the payments received in the last 24 hours here.")
             num="${url##*/}"
