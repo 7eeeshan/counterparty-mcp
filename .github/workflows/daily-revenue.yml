@@ -34,9 +34,9 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           { echo "Good morning @$OWNER, here is today's revenue report ($(date -u '+%Y-%m-%d'))."; echo; cat revenue.md; } > comment.md
-          num=$(gh issue list -R "$REPO" --state open --search "in:title \"Daily revenue\"" --json number --jq '.[0].number // empty')
+          num=$(gh issue list -R "$REPO" --state open --author app/github-actions --search "in:title \"Daily revenue\"" --json number --jq '.[0].number // empty')
           today=$(date -u '+%Y-%m-%d')
-          if [ -n "$num" ] && [ "${{ github.event_name }}" = "schedule" ] && gh api "repos/$REPO/issues/$num/comments?per_page=100" --jq '.[].body' | grep -q "revenue report ($today)"; then
+          if [ -n "$num" ] && [ "${{ github.event_name }}" = "schedule" ] && gh api --paginate "repos/$REPO/issues/$num/comments?since=${today}T00:00:00Z&per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]") | .body' | grep -qxF "Good morning @$OWNER, here is today's revenue report ($today)."; then
             echo "Already posted today"; exit 0
           fi
           if [ -z "$num" ]; then
