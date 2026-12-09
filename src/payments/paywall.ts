@@ -34,7 +34,8 @@ import {
   paymentRequired,
   parsePaymentPayload,
   precheck,
-  requirementsFor,
+  matchRequirements,
+  networkLabels,
 } from "./x402";
 import { errCode, meter } from "../metering";
 
@@ -98,17 +99,17 @@ function paymentError(ctx: PaidCallContext, error: string): CallToolResult {
     // model (or person) without a wallet how to pay, so the call isn't a dead end.
     content: [
       { type: "text", text: JSON.stringify(pr) },
-      { type: "text", text: howToPay(ctx.tool, PRICES[ctx.tool].usd, ctx.env.X402_NETWORK) },
+      { type: "text", text: howToPay(ctx.tool, PRICES[ctx.tool].usd, networkLabels(ctx.env)) },
     ],
   };
 }
 
 /** Plain-language payment help appended to every payment challenge. */
-export function howToPay(tool: string, usd: number, network: string): string {
-  const chain = network === "eip155:8453" ? "Base" : network === "eip155:84532" ? "Base Sepolia (testnet)" : network;
+export function howToPay(tool: string, usd: number, chains: string[]): string {
+  const chain = chains.join(", ");
   return [
-    `PAYMENT NEEDED: ${tool} costs $${usd.toFixed(2)} in USDC on ${chain}, charged only if the call succeeds.`,
-    `If this client can't pay x402 automatically, tell the user: add Coinbase Payments MCP (npx @coinbase/payments-mcp) or Coinbase Wallet MCP (https://wallet-mcp.coinbase.com) to this assistant, fund it with a few dollars of USDC on Base, then retry this exact call.`,
+    `PAYMENT NEEDED: ${tool} costs $${usd.toFixed(2)} in USDC (accepted on ${chain}), charged only if the call succeeds.`,
+    `If this client can't pay x402 automatically, tell the user: add Coinbase Payments MCP (npx @coinbase/payments-mcp) or Coinbase Wallet MCP (https://wallet-mcp.coinbase.com) to this assistant, fund it with a few dollars of USDC on ${chains[0]}, then retry this exact call.`,
     `Free alternative: resolve_company is always free. Basic tools include a few free trial calls per day per client (example inputs from directory listings are not covered).`,
     `Docs: https://counterparty-mcp.7eeshan.workers.dev/llms-full.txt`,
   ].join("\n");
@@ -155,7 +156,7 @@ export async function runPaid(ctx: PaidCallContext, exec: () => Promise<CallTool
   // ---- Validate payload shape and bind it to this request -------------------------
   const payment = parsePaymentPayload(rawPayment);
   if (!payment) return paymentError(ctx, "invalid_payment_payload");
-  const requirements = requirementsFor(env, tool);
+  const requirements = matchRequirements(env, tool, payment);
   const pre = precheck(payment, requirements, Math.floor(now / 1000));
   if (pre) return paymentError(ctx, pre);
 

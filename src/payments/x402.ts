@@ -96,12 +96,57 @@ export function requirementsFor(env: Env, tool: ToolName): PaymentRequirements {
   };
 }
 
+/**
+ * Extra USDC networks the server also accepts, on top of X402_NETWORK. Same receiving
+ * address on every EVM chain. Addresses and EIP-712 domains match the x402 reference
+ * defaults (typescript/packages/mechanisms/evm/src/defaultAssets.ts), all settled by the CDP facilitator.
+ */
+export const EXTRA_USDC: Record<string, { asset: string; name: string; version: string; label: string }> = {
+  "eip155:137": { asset: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", name: "USD Coin", version: "2", label: "Polygon" },
+  "eip155:42161": { asset: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", name: "USD Coin", version: "2", label: "Arbitrum" },
+};
+
+/** Networks enabled via X402_EXTRA_NETWORKS (comma-separated CAIP-2 ids); unknown ids are ignored. */
+export function extraNetworks(env: Env): string[] {
+  return (env.X402_EXTRA_NETWORKS ?? "")
+    .split(",")
+    .map((n) => n.trim())
+    .filter((n) => n && n !== env.X402_NETWORK && EXTRA_USDC[n]);
+}
+
+/** Every payment option for a tool: the primary network first, then the extras. */
+export function acceptedRequirements(env: Env, tool: ToolName): PaymentRequirements[] {
+  const primary = requirementsFor(env, tool);
+  return [
+    primary,
+    ...extraNetworks(env).map((n) => ({
+      ...primary,
+      network: n,
+      asset: EXTRA_USDC[n]!.asset,
+      extra: { name: EXTRA_USDC[n]!.name, version: EXTRA_USDC[n]!.version },
+    })),
+  ];
+}
+
+/** The requirement for the network the payer chose; the primary one if none match (precheck then rejects it). */
+export function matchRequirements(env: Env, tool: ToolName, payment: PaymentPayload): PaymentRequirements {
+  const all = acceptedRequirements(env, tool);
+  return all.find((r) => r.network === payment.accepted?.network) ?? all[0]!;
+}
+
+/** Human names of all accepted networks, primary first. */
+export function networkLabels(env: Env): string[] {
+  const n = env.X402_NETWORK;
+  const primary = n === "eip155:8453" ? "Base" : n === "eip155:84532" ? "Base Sepolia" : n;
+  return [primary, ...extraNetworks(env).map((x) => EXTRA_USDC[x]!.label)];
+}
+
 export function paymentRequired(env: Env, tool: ToolName, description: string, error: string, bazaar?: unknown, path?: string): PaymentRequired {
   return {
     x402Version: X402_VERSION,
     error,
     resource: resourceFor(env, description, path),
-    accepts: [requirementsFor(env, tool)],
+    accepts: acceptedRequirements(env, tool),
     ...(bazaar ? { extensions: { bazaar } } : {}),
   };
 }

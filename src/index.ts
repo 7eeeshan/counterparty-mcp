@@ -1,3 +1,4 @@
+import { extraNetworks } from "./payments/x402";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { Env } from "./env";
 import { buildServer, httpChallenge, type RequestCtx } from "./mcp";
@@ -144,17 +145,17 @@ export default {
               about: "Plain-HTTP x402 endpoints. GET with query params (or POST JSON). Unpaid requests get 402 + PAYMENT-REQUIRED; retry with PAYMENT-SIGNATURE. Charged only if the call succeeds.",
               endpoints: (Object.keys(PRICES) as ToolName[])
                 .filter((k) => PRICES[k].usd > 0)
-                .map((k) => ({ tool: k, url: `${base}/x402/${k}`, price_usd: PRICES[k].usd, network: env.X402_NETWORK })),
+                .map((k) => ({ tool: k, url: `${base}/x402/${k}`, price_usd: PRICES[k].usd, network: env.X402_NETWORK, also_accepted: extraNetworks(env) })),
             },
             200,
             CORS,
           );
         case "/llms.txt":
-          return new Response(llmsTxt(base, env.X402_NETWORK), { headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
+          return new Response(llmsTxt(base, env.X402_NETWORK, extraNetworks(env)), { headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
         case "/llms-full.txt":
-          return new Response(llmsFullTxt(base, env.X402_NETWORK), { headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
+          return new Response(llmsFullTxt(base, env.X402_NETWORK, extraNetworks(env)), { headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
         case "/pricing.json":
-          return json(pricingJson(base, env.X402_NETWORK), 200, CORS);
+          return json(pricingJson(base, env.X402_NETWORK, extraNetworks(env)), 200, CORS);
         case "/.well-known/mcp/server.json":
           return json(registryServerJson(base), 200, CORS);
         case "/health":
@@ -162,7 +163,7 @@ export default {
         case "/":
           // Browsers get the landing page; agents and tools that don't ask for HTML get llms.txt.
           if ((request.headers.get("accept") ?? "").includes("text/html")) {
-            return new Response(landingHtml(base, env.X402_NETWORK), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
+            return new Response(landingHtml(base, env.X402_NETWORK, extraNetworks(env)), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
           }
           return Response.redirect(`${base}/llms.txt`, 302);
         case "/icon.png":

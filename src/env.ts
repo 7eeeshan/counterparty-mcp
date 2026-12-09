@@ -4,6 +4,7 @@ export interface Env {
   X402_ASSET: string; // USDC contract address on that network
   X402_ASSET_NAME: string; // EIP-712 domain name of the token ("USD Coin" on Base mainnet, "USDC" on Base Sepolia)
   X402_ASSET_VERSION: string; // EIP-712 domain version ("2" for USDC)
+  X402_EXTRA_NETWORKS?: string; // extra CAIP-2 networks also accepted, e.g. "eip155:137,eip155:42161" (see EXTRA_USDC)
   X402_FACILITATOR_URL: string;
   PUBLIC_BASE_URL: string;
   FREE_TRIAL_CALLS_PER_DAY: string;

@@ -3,6 +3,7 @@
  * code, llms.txt, and registry metadata. Served at /llms.txt, /llms-full.txt, /pricing.json,
  * /.well-known/mcp/server.json. `npm run gen:docs` also writes them to ./public for registries.
  */
+import { EXTRA_USDC } from "./payments/x402";
 import { PRICES, type ToolName } from "./pricing";
 import { SERVER_INFO } from "./mcp";
 
@@ -41,10 +42,17 @@ const TOOL_DOCS: Record<ToolName, { summary: string; args: string; example: stri
 
 const fmt = (usd: number) => (usd === 0 ? "free" : `$${usd.toFixed(2)}`);
 
-export function pricingJson(baseUrl: string, network: string) {
+export function pricingJson(baseUrl: string, network: string, extras: string[] = []) {
   return {
     currency: "USD",
-    settlement: { protocol: "x402", version: 2, scheme: "exact", asset: "USDC", network },
+    settlement: {
+      protocol: "x402",
+      version: 2,
+      scheme: "exact",
+      asset: "USDC",
+      network,
+      also_accepted: extras.map((n) => ({ network: n, asset: EXTRA_USDC[n]?.asset })),
+    },
     free_trial: "A few trial calls per day per client on basic tools (no wallet needed).",
     tools: Object.fromEntries(Object.entries(PRICES).map(([k, v]) => [k, { usd: v.usd, tier: v.tier }])),
     volume: "For >100k calls/month or invoiced billing, contact the operator (see README).",
@@ -52,7 +60,7 @@ export function pricingJson(baseUrl: string, network: string) {
   };
 }
 
-export function llmsTxt(baseUrl: string, network: string): string {
+export function llmsTxt(baseUrl: string, network: string, extras: string[] = []): string {
   const rows = (Object.keys(PRICES) as ToolName[])
     .map((t) => `- [${t}](${baseUrl}/llms-full.txt#${t}): ${fmt(PRICES[t].usd)}. ${TOOL_DOCS[t].summary}`)
     .join("\n");
@@ -61,7 +69,7 @@ export function llmsTxt(baseUrl: string, network: string): string {
 > Pay-per-call counterparty due-diligence tools for AI agents: OFAC SDN sanctions screening, SEC EDGAR filings with red-flag 8-K detection, XBRL annual financials, GLEIF LEI records, and a one-call counterparty brief. No account or API key: paid tools settle per call in USDC via x402.
 
 - MCP endpoint (Streamable HTTP, stateless): ${baseUrl}/mcp
-- Payment: x402 v2 MCP transport, scheme "exact", USDC on ${network}. Unpaid calls to paid tools return isError=true with a PaymentRequired object; retry with params._meta["x402/payment"].
+- Payment: x402 v2 MCP transport, scheme "exact", USDC on ${[network, ...extras].join(" or ")} (the PaymentRequired accepts[] lists one option per network; pay on any one). Unpaid calls to paid tools return isError=true with a PaymentRequired object; retry with params._meta["x402/payment"].
 - Idempotent: retrying the same tool + arguments with the same signed payment returns the original result and does not charge again.
 - You are only charged when the tool succeeds. Upstream errors return isError without settlement.
 - Data sources: U.S. Treasury OFAC SDN list, SEC EDGAR APIs, GLEIF LEI API (all public, official).
@@ -79,7 +87,7 @@ ${rows}
 `;
 }
 
-export function llmsFullTxt(baseUrl: string, network: string): string {
+export function llmsFullTxt(baseUrl: string, network: string, extras: string[] = []): string {
   const sections = (Object.keys(PRICES) as ToolName[])
     .map(
       (t) => `## ${t}
@@ -98,7 +106,7 @@ Example prompt: "${TOOL_DOCS[t].example}"
 `,
     )
     .join("\n");
-  return `${llmsTxt(baseUrl, network)}
+  return `${llmsTxt(baseUrl, network, extras)}
 ## Connecting
 
 Any MCP client that supports Streamable HTTP:
@@ -150,8 +158,9 @@ export function registryServerJson(baseUrl: string) {
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Human-readable landing page for directory reviewers and developers. */
-export function landingHtml(baseUrl: string, network: string): string {
-  const chain = network === "eip155:8453" ? "Base" : network === "eip155:84532" ? "Base Sepolia (testnet)" : network;
+export function landingHtml(baseUrl: string, network: string, extras: string[] = []): string {
+  const primary = network === "eip155:8453" ? "Base" : network === "eip155:84532" ? "Base Sepolia (testnet)" : network;
+  const chain = [primary, ...extras.map((n) => EXTRA_USDC[n]?.label ?? n)].join(", ");
   const rows = (Object.keys(PRICES) as ToolName[])
     .map((t) => `<tr><td><code>${t}</code></td><td>${PRICES[t].usd === 0 ? "Free" : "$" + PRICES[t].usd.toFixed(2)}</td><td>${esc(TOOL_DOCS[t].summary)}</td></tr>`)
     .join("\n");

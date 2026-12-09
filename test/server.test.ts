@@ -91,6 +91,44 @@ describe("x402 paywall", () => {
     expect(r.content[1].text).toContain("@coinbase/payments-mcp");
   });
 
+  it("offers Base, Polygon and Arbitrum USDC when extra networks are enabled", async () => {
+    const env = makeEnv({ X402_EXTRA_NETWORKS: "eip155:137, eip155:42161, eip155:999" });
+    const r = await call(env, { clientIp: "c1", fetchImpl: mockFetch().impl }, "sec_filings", { cik: "320193" });
+    const nets = r.structuredContent.accepts.map((a: any) => a.network);
+    expect(nets).toEqual(["eip155:84532", "eip155:137", "eip155:42161"]);
+    const poly = r.structuredContent.accepts[1];
+    expect(poly.asset).toBe("0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359");
+    expect(poly.extra).toEqual({ name: "USD Coin", version: "2" });
+    expect(poly.payTo).toBe(r.structuredContent.accepts[0].payTo);
+    expect(poly.amount).toBe("20000");
+  });
+
+  it("settles a payment made on an extra network against that network's requirements", async () => {
+    const env = makeEnv({ X402_EXTRA_NETWORKS: "eip155:137" });
+    const { f, calls } = fakeFacilitator();
+    const seen: string[] = [];
+    const orig = (f as any).verify.bind(f);
+    (f as any).verify = async (p: any, req: any) => { seen.push(`${req.network}|${req.asset}`); return orig(p, req); };
+    const pay = makePayment("20000");
+    pay.accepted = { ...pay.accepted, network: "eip155:137", asset: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", extra: { name: "USD Coin", version: "2" } };
+    const r = await call(env, { clientIp: "c1", fetchImpl: mockFetch().impl, facilitator: f }, "screen_sanctions", { name: "Rosneft Oil" }, { "x402/payment": pay });
+    expect(r.isError).toBeFalsy();
+    expect(seen).toEqual(["eip155:137|0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359"]);
+    expect(calls.settle).toBe(1);
+    expect(r._meta["x402/payment-response"].network).toBe("eip155:137");
+  });
+
+  it("rejects a payment on a network that is not enabled", async () => {
+    const env = makeEnv();
+    const { f, calls } = fakeFacilitator();
+    const pay = makePayment("20000");
+    pay.accepted = { ...pay.accepted, network: "eip155:137", asset: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359" };
+    const r = await call(env, { clientIp: "c1", fetchImpl: mockFetch().impl, facilitator: f }, "screen_sanctions", { name: "Rosneft Oil" }, { "x402/payment": pay });
+    expect(r.isError).toBe(true);
+    expect(r.structuredContent.error).toBe("network_mismatch");
+    expect(calls.verify).toBe(0);
+  });
+
   it("premium tool is never trial-eligible", async () => {
     const env = makeEnv({ FREE_TRIAL_CALLS_PER_DAY: "5" });
     const r = await call(env, { clientIp: "c1", fetchImpl: mockFetch().impl }, "counterparty_brief", { query: "SHKY" });

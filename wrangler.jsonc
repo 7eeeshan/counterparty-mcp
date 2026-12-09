@@ -48,6 +48,8 @@
         "X402_ASSET": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
         "X402_ASSET_NAME": "USD Coin",
         "X402_ASSET_VERSION": "2",
+        // Also accept USDC on Polygon and Arbitrum, paid to the same X402_PAY_TO address (see EXTRA_USDC in src/payments/x402.ts).
+        "X402_EXTRA_NETWORKS": "eip155:137,eip155:42161",
         "X402_FACILITATOR_URL": "https://api.cdp.coinbase.com/platform/v2/x402",
         "PUBLIC_BASE_URL": "https://counterparty-mcp.7eeshan.workers.dev",
         "FREE_TRIAL_CALLS_PER_DAY": "3",

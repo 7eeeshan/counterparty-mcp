@@ -136,6 +136,7 @@ First real payment: `npm run pay:test` (see `scripts/pay-test.ts`) signs one $0.
 | --- | --- |
 | `X402_NETWORK` | `eip155:8453` |
 | `X402_ASSET` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` (USDC on Base) |
+| `X402_EXTRA_NETWORKS` | `eip155:137,eip155:42161`: also accept USDC on Polygon and Arbitrum, paid to the same `X402_PAY_TO` (must be a self-custody wallet, not an exchange deposit address) |
 | `X402_ASSET_NAME` | `USD Coin` (the token's EIP-712 domain name on Base mainnet) |
 | `X402_FACILITATOR_URL` | A mainnet facilitator, such as Coinbase CDP |
 
