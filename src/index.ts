@@ -1,6 +1,8 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { Env } from "./env";
-import { buildServer, type RequestCtx } from "./mcp";
+import { buildServer, httpChallenge, type RequestCtx } from "./mcp";
+import { PRICES, type ToolName } from "./pricing";
+import { meter } from "./metering";
 import { landingHtml, llmsFullTxt, llmsTxt, pricingJson, registryServerJson } from "./discovery";
 import { ICON_PNG_BASE64 } from "./icon";
 import { sha256Hex } from "./payments/paywall";
@@ -15,8 +17,8 @@ const json = (data: unknown, status = 200, extra: HeadersInit = {}) =>
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
-  "access-control-allow-headers": "content-type, mcp-protocol-version, mcp-session-id, accept",
-  "access-control-expose-headers": "mcp-session-id",
+  "access-control-allow-headers": "content-type, mcp-protocol-version, mcp-session-id, accept, payment-signature, x-payment",
+  "access-control-expose-headers": "mcp-session-id, payment-required, payment-response",
 };
 
 export async function handleMcp(request: Request, env: Env, rc: RequestCtx): Promise<Response> {
@@ -35,6 +37,81 @@ export async function handleMcp(request: Request, env: Env, rc: RequestCtx): Pro
   const headers = new Headers(res.headers);
   for (const [k, v] of Object.entries(CORS)) headers.set(k, v);
   return new Response(res.body, { status: res.status, headers });
+}
+
+const b64 = (o: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o))));
+const unb64 = (s: string) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.trim()), (c) => c.charCodeAt(0))));
+
+/** Query-string values are strings; coerce the few non-string tool arguments. */
+function queryArgs(u: URL): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of u.searchParams) {
+    if (k === "limit" || k === "threshold") out[k] = Number(v);
+    else if (k === "forms") out[k] = v.split(",").map((x) => x.trim()).filter(Boolean);
+    else out[k] = v;
+  }
+  return out;
+}
+
+const HTTP_STATUS: Record<string, number> = {
+  invalid_arguments: 400, not_found: 404, upstream_unavailable: 502, payment_in_progress: 409,
+  spend_cap_reached: 429, facilitator_unavailable: 503, tool_failed: 502, server_misconfigured: 500,
+};
+
+/**
+ * Plain-HTTP x402 route: GET /x402/<tool>?arg=... (or POST a JSON body). Standard x402 clients get
+ * 402 + PAYMENT-REQUIRED, retry with PAYMENT-SIGNATURE (v1 clients: X-PAYMENT), and receive the JSON
+ * result + PAYMENT-RESPONSE. It runs the same MCP tool through the same paywall (verify, run, settle).
+ */
+export async function handleHttpX402(request: Request, env: Env, rc: RequestCtx, tool: string): Promise<Response> {
+  const hdr = { ...CORS, "cache-control": "no-store" };
+  if (!(tool in PRICES) || PRICES[tool as ToolName].usd === 0) return json({ error: "not_found", message: "Unknown paid tool. See /x402" }, 404, hdr);
+  const t = tool as ToolName;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(env.X402_PAY_TO ?? "")) return json({ error: "server_misconfigured", message: "Server payment address is not configured." }, 500, hdr);
+  const challenge = (error: string) => {
+    const pr = httpChallenge(env, t, error);
+    return json(pr, 402, { ...hdr, "payment-required": b64(pr) });
+  };
+
+  const sig = request.headers.get("payment-signature") ?? request.headers.get("x-payment");
+  if (!sig) {
+    meter(env, { tool: t, outcome: "payment_required", usd: 0, payer: rc.clientIp, code: "http" });
+    return challenge("Payment required to access this resource");
+  }
+  let payment: unknown;
+  try {
+    payment = unb64(sig);
+  } catch {
+    return challenge("invalid_payment_payload");
+  }
+
+  let args: Record<string, unknown>;
+  if (request.method === "POST") {
+    try {
+      args = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: "invalid_arguments", message: "Body must be JSON. You have not been charged." }, 400, hdr);
+    }
+  } else args = queryArgs(new URL(request.url));
+
+  const rpc = new Request("https://internal/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: t, arguments: args, _meta: { "x402/payment": payment } } }),
+  });
+  const out = (await (await handleMcp(rpc, env, { ...rc, http: true })).json()) as any;
+  const r = out?.result;
+  if (!r) return json({ error: "invalid_arguments", message: `${out?.error?.message ?? "Bad request"}. You have not been charged.` }, 400, hdr);
+  if (r.structuredContent?.x402Version) return json(r.structuredContent, 402, { ...hdr, "payment-required": b64(r.structuredContent) });
+  let body: any;
+  try {
+    body = JSON.parse(r.content?.[0]?.text ?? "null");
+  } catch {
+    body = { error: "invalid_arguments", message: String(r.content?.[0]?.text ?? "") };
+  }
+  if (r.isError) return json(body, HTTP_STATUS[body?.error] ?? 400, hdr);
+  const settle = r._meta?.["x402/payment-response"];
+  return json(body, 200, settle ? { ...hdr, "payment-response": b64(settle) } : hdr);
 }
 
 export default {
@@ -60,6 +137,18 @@ export default {
           ctx?.waitUntil?.(flushStats(env));
           return res;
         }
+        case "/x402":
+          return json(
+            {
+              x402Version: 2,
+              about: "Plain-HTTP x402 endpoints. GET with query params (or POST JSON). Unpaid requests get 402 + PAYMENT-REQUIRED; retry with PAYMENT-SIGNATURE. Charged only if the call succeeds.",
+              endpoints: (Object.keys(PRICES) as ToolName[])
+                .filter((k) => PRICES[k].usd > 0)
+                .map((k) => ({ tool: k, url: `${base}/x402/${k}`, price_usd: PRICES[k].usd, network: env.X402_NETWORK })),
+            },
+            200,
+            CORS,
+          );
         case "/llms.txt":
           return new Response(llmsTxt(base, env.X402_NETWORK), { headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
         case "/llms-full.txt":
@@ -81,6 +170,11 @@ export default {
             headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", ...CORS },
           });
         default:
+          if (url.pathname.startsWith("/x402/") && (request.method === "GET" || request.method === "POST")) {
+            const res = await handleHttpX402(request, env, { clientIp: clientId }, url.pathname.slice(6));
+            ctx?.waitUntil?.(flushStats(env));
+            return res;
+          }
           return json({ error: "not_found" }, 404);
       }
     } catch (e) {

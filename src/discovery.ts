@@ -121,6 +121,10 @@ For your own agent code, use an x402-capable MCP client (for example the x402 MC
 Error codes in PaymentRequired.error: amount_mismatch, payto_mismatch, network_mismatch, authorization_expired, authorization_window_too_long, payment_already_used, invalid_payment_payload, Settlement failed: <reason>.
 Other tool errors (JSON in content[0].text): spend_cap_reached, payment_in_progress, facilitator_unavailable, upstream_unavailable, not_found.
 
+## Plain HTTP (no MCP needed)
+
+Every paid tool is also a standard x402 HTTP endpoint, so any x402 client (x402-fetch, x402-axios, agent wallets) can buy it directly: \`GET ${baseUrl}/x402/<tool>?<arg>=<value>\` (or POST a JSON body), e.g. \`${baseUrl}/x402/screen_sanctions?name=Rosneft\`. Unpaid requests get HTTP 402 with a base64 \`PAYMENT-REQUIRED\` header; retry with \`PAYMENT-SIGNATURE\` (v1: \`X-PAYMENT\`) and receive the JSON result plus \`PAYMENT-RESPONSE\`. Same prices; charged only if the call succeeds. List: ${baseUrl}/x402
+
 ## Limits
 
 - 60 requests/minute per client IP.

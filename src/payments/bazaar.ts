@@ -76,3 +76,33 @@ export const EXAMPLES: Record<string, Record<string, unknown>> = {
   lei_lookup: { name: "Apple Inc" },
   counterparty_brief: { query: "AAPL" },
 };
+
+/**
+ * Bazaar declaration for the plain-HTTP route (GET /x402/<tool>?arg=...), for standard x402 buyers
+ * (x402-fetch, x402-axios, agent wallets) that speak HTTP 402 rather than the MCP transport.
+ */
+export function httpBazaarExtension(d: { queryParamsSchema: Record<string, unknown>; example: Record<string, unknown> }) {
+  const queryParams = Object.fromEntries(Object.entries(d.example).map(([k, v]) => [k, String(v)]));
+  return {
+    info: { input: { type: "http", method: "GET", queryParams }, output: { type: "json" } },
+    schema: {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      type: "object",
+      properties: {
+        input: {
+          type: "object",
+          properties: {
+            type: { type: "string", const: "http" },
+            method: { type: "string", enum: ["GET", "HEAD", "DELETE"] },
+            queryParams: d.queryParamsSchema,
+            headers: { type: "object", additionalProperties: { type: "string" } },
+          },
+          required: ["type", "method"],
+          additionalProperties: false,
+        },
+        output: { type: "object", properties: { type: { type: "string" }, example: { type: "object" } }, required: ["type"] },
+      },
+      required: ["input"],
+    },
+  };
+}

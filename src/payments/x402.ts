@@ -79,9 +79,9 @@ export const SERVICE_NAME = "Counterparty MCP";
 export const SERVICE_TAGS = ["sanctions", "ofac", "kyb", "due-diligence", "sec", "lei", "compliance"];
 
 /** For MCP the resource is the server endpoint; the tool is identified by extensions.bazaar.info.input.toolName. */
-export function resourceFor(env: Env, description: string): ResourceInfo {
+export function resourceFor(env: Env, description: string, path = "/mcp"): ResourceInfo {
   const base = (env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
-  return { url: `${base}/mcp`, description, mimeType: "application/json", serviceName: SERVICE_NAME, tags: SERVICE_TAGS, iconUrl: `${base}/icon.png` };
+  return { url: `${base}${path}`, description, mimeType: "application/json", serviceName: SERVICE_NAME, tags: SERVICE_TAGS, iconUrl: `${base}/icon.png` };
 }
 
 export function requirementsFor(env: Env, tool: ToolName): PaymentRequirements {
@@ -96,11 +96,11 @@ export function requirementsFor(env: Env, tool: ToolName): PaymentRequirements {
   };
 }
 
-export function paymentRequired(env: Env, tool: ToolName, description: string, error: string, bazaar?: unknown): PaymentRequired {
+export function paymentRequired(env: Env, tool: ToolName, description: string, error: string, bazaar?: unknown, path?: string): PaymentRequired {
   return {
     x402Version: X402_VERSION,
     error,
-    resource: resourceFor(env, description),
+    resource: resourceFor(env, description, path),
     accepts: [requirementsFor(env, tool)],
     ...(bazaar ? { extensions: { bazaar } } : {}),
   };

@@ -51,6 +51,8 @@ export interface PaidCallContext {
   bazaar?: unknown;
   /** Never serve this call from the free trial (used for the discovery indexer's example call). */
   noTrial?: boolean;
+  /** Path the resource is served at, for PaymentRequired.resource.url (default /mcp; plain-HTTP route: /x402/<tool>). */
+  resourcePath?: string;
 }
 
 interface LedgerEntry {
@@ -88,7 +90,7 @@ function day(nowMs: number) {
 }
 
 function paymentError(ctx: PaidCallContext, error: string): CallToolResult {
-  const pr = paymentRequired(ctx.env, ctx.tool, ctx.description, error, ctx.bazaar);
+  const pr = paymentRequired(ctx.env, ctx.tool, ctx.description, error, ctx.bazaar, ctx.resourcePath);
   return {
     isError: true,
     structuredContent: pr as unknown as Record<string, unknown>,

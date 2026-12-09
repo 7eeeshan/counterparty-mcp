@@ -9,7 +9,8 @@ import { screen } from "./data/ofac";
 import { filings, financialSnapshot, resolveCompany, type SecDeps } from "./data/sec";
 import { leiByCode, leiSearch, parents } from "./data/gleif";
 import { UpstreamError } from "./data/http";
-import { bazaarExtension, EXAMPLES, shapeToJsonSchema } from "./payments/bazaar";
+import { bazaarExtension, EXAMPLES, httpBazaarExtension, shapeToJsonSchema } from "./payments/bazaar";
+import { paymentRequired, type PaymentRequired } from "./payments/x402";
 
 export const SERVER_INFO = { name: "counterparty-mcp", version: "0.1.2" };
 
@@ -17,6 +18,8 @@ export interface RequestCtx {
   clientIp: string;
   fetchImpl?: typeof fetch;
   facilitator?: FacilitatorClient;
+  /** Set when the call arrives on the plain-HTTP x402 route (/x402/<tool>): no free trial, HTTP resource URL and bazaar entry. */
+  http?: boolean;
 }
 
 const ok = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(data) }] });
@@ -46,6 +49,16 @@ function priceText(tool: ToolName, trialPerDay: number) {
 }
 
 export function buildServer(env: Env, rc: RequestCtx): McpServer {
+  return build(env, rc).server;
+}
+
+/** The 402 challenge for the plain-HTTP route, without running the tool (used when no payment is attached). */
+export function httpChallenge(env: Env, tool: ToolName, error: string): PaymentRequired {
+  const b = build(env, { clientIp: "", http: true });
+  return paymentRequired(env, tool, b.titles[tool] ?? tool, error, b.httpBazaarFor(tool), `/x402/${tool}`);
+}
+
+function build(env: Env, rc: RequestCtx) {
   const server = new McpServer(SERVER_INFO, {
     instructions:
       "Counterparty due-diligence tools for agents: resolve a company, screen names against the U.S. OFAC SDN sanctions list, " +
@@ -74,14 +87,25 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
       example: EXAMPLES[tool],
     });
   };
-  const paid = (tool: ToolName, description: string, impl: (args: any) => Promise<CallToolResult>) =>
-    async (args: any, extra: { _meta?: Record<string, unknown> }) =>
+  const httpBazaarFor = (tool: ToolName) => {
+    const c = configs[tool];
+    if (PRICES[tool].usd === 0 || !c?.inputSchema || !EXAMPLES[tool]) return undefined;
+    return httpBazaarExtension({ queryParamsSchema: shapeToJsonSchema(c.inputSchema), example: EXAMPLES[tool]! });
+  };
+  const titles: Record<string, string> = {};
+  const paid = (tool: ToolName, description: string, impl: (args: any) => Promise<CallToolResult>) => {
+    titles[tool] = description;
+    return async (args: any, extra: { _meta?: Record<string, unknown> }) =>
       runPaid(
-        { env, tool, description, args, meta: extra?._meta, clientIp: rc.clientIp, facilitator: rc.facilitator, bazaar: bazaarFor(tool),
+        { env, tool, description, args, meta: extra?._meta, clientIp: rc.clientIp, facilitator: rc.facilitator,
+          bazaar: rc.http ? httpBazaarFor(tool) : bazaarFor(tool),
+          resourcePath: rc.http ? `/x402/${tool}` : undefined,
           // The x402 discovery indexer calls with the declared example and must get a payment challenge.
-          noTrial: EXAMPLES[tool] !== undefined && stableStringify(args) === stableStringify(EXAMPLES[tool]) },
+          // Plain-HTTP buyers expect a 402 on every unpaid request, so that route never uses the trial.
+          noTrial: rc.http || (EXAMPLES[tool] !== undefined && stableStringify(args) === stableStringify(EXAMPLES[tool])) },
         () => guard(() => impl(args)),
       );
+  };
 
   reg(
     "resolve_company",
@@ -228,5 +252,5 @@ export function buildServer(env: Env, rc: RequestCtx): McpServer {
     }),
   );
 
-  return server;
+  return { server, titles, httpBazaarFor };
 }
