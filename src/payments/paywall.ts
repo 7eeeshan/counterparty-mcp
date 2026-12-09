@@ -92,8 +92,24 @@ function paymentError(ctx: PaidCallContext, error: string): CallToolResult {
   return {
     isError: true,
     structuredContent: pr as unknown as Record<string, unknown>,
-    content: [{ type: "text", text: JSON.stringify(pr) }],
+    // content[0] stays the machine-readable challenge for x402 clients; content[1] tells a
+    // model (or person) without a wallet how to pay, so the call isn't a dead end.
+    content: [
+      { type: "text", text: JSON.stringify(pr) },
+      { type: "text", text: howToPay(ctx.tool, PRICES[ctx.tool].usd, ctx.env.X402_NETWORK) },
+    ],
   };
+}
+
+/** Plain-language payment help appended to every payment challenge. */
+export function howToPay(tool: string, usd: number, network: string): string {
+  const chain = network === "eip155:8453" ? "Base" : network === "eip155:84532" ? "Base Sepolia (testnet)" : network;
+  return [
+    `PAYMENT NEEDED: ${tool} costs $${usd.toFixed(2)} in USDC on ${chain}, charged only if the call succeeds.`,
+    `If this client can't pay x402 automatically, tell the user: add Coinbase Payments MCP (npx @coinbase/payments-mcp) or Coinbase Wallet MCP (https://wallet-mcp.coinbase.com) to this assistant, fund it with a few dollars of USDC on Base, then retry this exact call.`,
+    `Free alternative: resolve_company is always free. Basic tools include a few free trial calls per day per client (example inputs from directory listings are not covered).`,
+    `Docs: https://counterparty-mcp.7eeshan.workers.dev/llms-full.txt`,
+  ].join("\n");
 }
 
 function plainError(message: string, code: string): CallToolResult {

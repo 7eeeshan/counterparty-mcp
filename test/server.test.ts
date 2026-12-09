@@ -83,6 +83,14 @@ describe("x402 paywall", () => {
     expect(r.structuredContent.accepts[0].amount).toBe("20000");
   });
 
+  it("payment challenge keeps the x402 JSON first and adds plain-language payment help", async () => {
+    const env = makeEnv();
+    const r = await call(env, { clientIp: "c1", fetchImpl: mockFetch().impl }, "counterparty_brief", { query: "SHKY" });
+    expect(JSON.parse(r.content[0].text).accepts[0].amount).toBe("150000");
+    expect(r.content[1].text).toContain("PAYMENT NEEDED: counterparty_brief costs $0.15");
+    expect(r.content[1].text).toContain("@coinbase/payments-mcp");
+  });
+
   it("premium tool is never trial-eligible", async () => {
     const env = makeEnv({ FREE_TRIAL_CALLS_PER_DAY: "5" });
     const r = await call(env, { clientIp: "c1", fetchImpl: mockFetch().impl }, "counterparty_brief", { query: "SHKY" });

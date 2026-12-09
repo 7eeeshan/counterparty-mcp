@@ -107,7 +107,9 @@ Any MCP client that supports Streamable HTTP:
 { "mcpServers": { "counterparty": { "url": "${baseUrl}/mcp" } } }
 \`\`\`
 
-To pay automatically, use an x402-capable MCP client (for example the x402 MCP client wrappers in the \`@x402/mcp\` package, Cloudflare Agents' \`withX402Client\`, or an MCP gateway that supports x402) with a wallet holding USDC on ${network}.
+Using Claude Desktop, Claude Code, Cursor or another assistant without a wallet? Add Coinbase Payments MCP (\`npx @coinbase/payments-mcp\`) or Coinbase Wallet MCP (\`https://wallet-mcp.coinbase.com\`) next to this server, fund it with a few dollars of USDC on Base, and the assistant can pay per call.
+
+For your own agent code, use an x402-capable MCP client (for example the x402 MCP client wrappers in the \`@x402/mcp\` package, Cloudflare Agents' \`withX402Client\`, or an MCP gateway that supports x402) with a wallet holding USDC on ${network}.
 
 ## Payment flow
 
@@ -178,6 +180,12 @@ ${rows}
 <p>Endpoint: <code>${esc(baseUrl)}/mcp</code></p>
 <pre>${config}</pre>
 <p>Paid tools follow the x402 MCP transport: an unpaid call returns a payment challenge, and an x402-capable client signs a USDC authorization and retries.</p>
+<h2>Pay from Claude, Cursor or any assistant</h2>
+<ol>
+<li>Add the endpoint above to your assistant. <code>resolve_company</code> is free, and basic tools include a few free trial calls a day.</li>
+<li>To pay for more, also add <a href="https://github.com/coinbase/payments-mcp">Coinbase Payments MCP</a> (<code>npx @coinbase/payments-mcp</code>) or <a href="https://docs.cdp.coinbase.com/ai-agents/coinbase-for-agents/wallet-mcp">Coinbase Wallet MCP</a>, and fund it with a few dollars of USDC on Base.</li>
+<li>Ask your assistant, for example: <em>"Screen Rosneft for sanctions and give me a counterparty brief on AAPL."</em> It pays cents per call from that wallet.</li>
+</ol>
 <h2>For agents and developers</h2>
 <ul>
 <li><a href="/llms.txt">llms.txt</a> and <a href="/llms-full.txt">llms-full.txt</a>: tool docs for agents</li>
