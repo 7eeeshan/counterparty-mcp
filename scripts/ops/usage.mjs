@@ -34,13 +34,15 @@ const tools = [...new Set(Object.keys(totals).filter((k) => k.includes("|")).map
 const row = (t) => {
   const g = (o) => totals[`${t}|${o}`] ?? 0;
   const errs = Object.entries(totals).filter(([k]) => k.startsWith(`${t}|error`));
-  return `| ${t} | ${g("free") + g("trial")} | ${g("payment_required")} | ${g("paid")} | ${errs.map(([k, n]) => `${k.split("|")[2] ?? "error"} ×${n}`).join(", ") || "0"} |`;
+  const asked = g("payment_required") + g("payment_required|http");
+  const tried = g("payment_invalid") + g("settle_failed") + g("replay_rejected") + g("paid");
+  return `| ${t} | ${g("free") + g("trial")} | ${asked}${g("payment_required|http") ? ` (${g("payment_required|http")} via web)` : ""} | ${tried} | ${g("paid")} | ${g("payment_invalid") ? `bad payment ×${g("payment_invalid")}, ` : ""}${g("settle_failed") ? `settle failed ×${g("settle_failed")}, ` : ""}${errs.map(([k, n]) => `${k.split("|")[2] ?? "error"} ×${n}`).join(", ") || "0"} |`;
 };
 const md = [
-  `### Usage (last ${DAYS} days): ${sum(/\|/)} tool calls, ${sum(/\|payment_required$/)} payment challenges, ${sum(/\|paid$/)} paid, $${((totals.revenue_micro_usd ?? 0) / 1e6).toFixed(2)} settled`,
+  `### Usage (last ${DAYS} days): ${sum(/\|/)} tool calls, ${sum(/\|payment_required(\|http)?$/)} payment challenges, ${sum(/\|(payment_invalid|settle_failed|replay_rejected|paid)$/)} payment attempts, ${sum(/\|paid$/)} paid, $${((totals.revenue_micro_usd ?? 0) / 1e6).toFixed(2)} settled`,
   "",
   ...(tools.length
-    ? ["| Tool | Free/trial | Asked to pay | Paid | Misses / errors |", "|---|---|---|---|---|", ...tools.map(row), "", `Per day: ${perDay.map((d) => `${d.day.slice(5)} ${d.calls}/${d.paid}`).join(" · ")} (calls/paid)`]
+    ? ["| Tool | Free/trial | Asked to pay | Tried to pay | Paid | Misses / errors |", "|---|---|---|---|---|---|", ...tools.map(row), "", `Per day: ${perDay.map((d) => `${d.day.slice(5)} ${d.calls}/${d.paid}`).join(" · ")} (calls/paid)`]
     : ["No tool calls recorded yet."]),
 ].join("\n");
 write(md);
