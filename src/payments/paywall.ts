@@ -199,7 +199,7 @@ export async function runPaid(ctx: PaidCallContext, exec: () => Promise<CallTool
     return plainError("Payment facilitator unavailable. You have not been charged; retry later.", "facilitator_unavailable");
   }
   if (!verify.isValid) {
-    meter(env, { tool, outcome: "payment_invalid", usd: 0, payer });
+    meter(env, { tool, outcome: "payment_invalid", usd: 0, payer, code: /^[a-z_]{1,60}$/.test(verify.invalidReason ?? "") ? verify.invalidReason : "unknown" });
     return paymentError(ctx, verify.invalidReason ?? "payment_invalid");
   }
 
