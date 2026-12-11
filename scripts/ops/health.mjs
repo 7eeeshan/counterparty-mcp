@@ -11,7 +11,7 @@ async function t(group, name, fn) {
 }
 const must = (c, m) => { if (!c) throw new Error(m); };
 async function rpc(method, params, extra = {}) {
-  const r = await fetch(`${BASE}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...extra.headers }, body: extra.raw ?? JSON.stringify({ jsonrpc: "2.0", id: id++, method, params }) });
+  const r = await fetch(`${BASE}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-counterparty-probe": "ops", ...extra.headers }, body: extra.raw ?? JSON.stringify({ jsonrpc: "2.0", id: id++, method, params }) });
   const text = await r.text();
   let json; try { json = JSON.parse(text); } catch { json = null; }
   return { status: r.status, json, text, headers: r.headers };

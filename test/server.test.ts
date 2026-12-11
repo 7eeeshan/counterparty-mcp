@@ -4,6 +4,7 @@ import { _resetSdnCache } from "../src/data/ofac";
 import { _resetTickerCache } from "../src/data/sec";
 import { fakeFacilitator, makeEnv, makePayment, mockFetch, MemoryKV } from "./helpers";
 import type { Env } from "../src/env";
+import { _pendingStats } from "../src/metering";
 
 let id = 0;
 async function rpc(env: Env, rc: any, method: string, params: any = {}) {
@@ -127,6 +128,17 @@ describe("x402 paywall", () => {
     expect(r.isError).toBe(true);
     expect(r.structuredContent.error).toBe("network_mismatch");
     expect(calls.verify).toBe(0);
+  });
+
+  it("our own monitoring probes are served but not counted in usage stats", async () => {
+    _pendingStats().clear();
+    const env = makeEnv();
+    const probe = await call(env, { clientIp: "c1", fetchImpl: mockFetch().impl, probe: true }, "screen_sanctions", { name: "Rosneft Oil" });
+    expect(probe.isError).toBe(true);
+    expect(_pendingStats().size).toBe(0);
+    await call(env, { clientIp: "c1", fetchImpl: mockFetch().impl }, "screen_sanctions", { name: "Rosneft Oil" });
+    expect(_pendingStats().get("screen_sanctions|payment_required")).toBe(1);
+    _pendingStats().clear();
   });
 
   it("premium tool is never trial-eligible", async () => {

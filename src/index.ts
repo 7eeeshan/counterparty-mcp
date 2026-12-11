@@ -76,7 +76,7 @@ export async function handleHttpX402(request: Request, env: Env, rc: RequestCtx,
 
   const sig = request.headers.get("payment-signature") ?? request.headers.get("x-payment");
   if (!sig) {
-    meter(env, { tool: t, outcome: "payment_required", usd: 0, payer: rc.clientIp, code: "http" });
+    if (!rc.probe) meter(env, { tool: t, outcome: "payment_required", usd: 0, payer: rc.clientIp, code: "http" });
     return challenge("Payment required to access this resource");
   }
   let payment: unknown;
@@ -134,7 +134,7 @@ export default {
       switch (url.pathname) {
         case "/mcp":
         {
-          const res = await handleMcp(request, env, { clientIp: clientId });
+          const res = await handleMcp(request, env, { clientIp: clientId, probe: isProbe(request) });
           ctx?.waitUntil?.(flushStats(env));
           return res;
         }
@@ -172,7 +172,7 @@ export default {
           });
         default:
           if (url.pathname.startsWith("/x402/") && (request.method === "GET" || request.method === "POST")) {
-            const res = await handleHttpX402(request, env, { clientIp: clientId }, url.pathname.slice(6));
+            const res = await handleHttpX402(request, env, { clientIp: clientId, probe: isProbe(request) }, url.pathname.slice(6));
             ctx?.waitUntil?.(flushStats(env));
             return res;
           }
@@ -193,3 +193,8 @@ export default {
     );
   },
 } satisfies ExportedHandler<Env>;
+
+/** Our health checks send this header so their calls don't count as customer usage. Analytics only. */
+function isProbe(request: Request): boolean {
+  return request.headers.get("x-counterparty-probe") === "ops";
+}

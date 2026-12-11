@@ -37,7 +37,7 @@ import {
   matchRequirements,
   networkLabels,
 } from "./x402";
-import { errCode, meter } from "../metering";
+import { errCode, meter as meterUsage } from "../metering";
 
 export interface PaidCallContext {
   env: Env;
@@ -54,6 +54,8 @@ export interface PaidCallContext {
   noTrial?: boolean;
   /** Path the resource is served at, for PaymentRequired.resource.url (default /mcp; plain-HTTP route: /x402/<tool>). */
   resourcePath?: string;
+  /** Our own monitoring: serve normally, but keep it out of the usage stats. */
+  probe?: boolean;
 }
 
 interface LedgerEntry {
@@ -121,6 +123,7 @@ function plainError(message: string, code: string): CallToolResult {
 
 export async function runPaid(ctx: PaidCallContext, exec: () => Promise<CallToolResult>): Promise<CallToolResult> {
   const { env, tool } = ctx;
+  const meter: typeof meterUsage = ctx.probe ? () => {} : meterUsage;
   const now = ctx.nowMs ?? Date.now();
   const price = PRICES[tool];
 
