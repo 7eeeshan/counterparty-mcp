@@ -170,13 +170,17 @@ function build(env: Env, rc: RequestCtx) {
       title: "GLEIF LEI lookup",
       description: `Look up a Legal Entity Identifier (LEI) by code or legal name: registration status (flags lapsed LEIs), jurisdiction, legal address, and direct/ultimate parent. Covers non-US entities too. ${price("lei_lookup")}`,
       inputSchema: {
-        lei: z.string().regex(/^[A-Za-z0-9]{20}$/).optional(),
-        name: z.string().min(2).max(200).optional(),
+        lei: z.string().regex(/^[A-Za-z0-9]{20}$/).optional().describe("20-character LEI code"),
+        name: z.string().min(2).max(200).optional().describe("Legal entity name"),
+        query: z.string().min(2).max(200).optional().describe("Either an LEI code or a name (use this if unsure)"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    paid("lei_lookup", "GLEIF LEI lookup", async ({ lei, name }) => {
-      if (!lei && !name) return fail("invalid_arguments", "Provide lei or name. You have not been charged.");
+    paid("lei_lookup", "GLEIF LEI lookup", async ({ lei, name, query }) => {
+      // Agents often send a generic `query`; route it to the LEI or the name search.
+      const q = typeof query === "string" ? query.trim() : "";
+      if (!lei && !name && q) /^[A-Za-z0-9]{20}$/.test(q) ? (lei = q) : (name = q);
+      if (!lei && !name) return fail("invalid_arguments", "Provide lei, name or query (e.g. {\"name\": \"Apple Inc\"}). You have not been charged.");
       if (lei) {
         const rec = await leiByCode(lei, rc.fetchImpl);
         if (!rec) return fail("not_found", "LEI not found. You have not been charged.");

@@ -279,3 +279,19 @@ describe("tool outputs", () => {
     expect(parse(r).potential_match).toBe(false);
   });
 });
+
+describe("lei_lookup argument aliases", () => {
+  it("accepts a generic query (name) instead of failing with invalid_arguments", async () => {
+    const env = makeEnv({ FREE_TRIAL_CALLS_PER_DAY: "5" });
+    const fetchLog = mockFetch();
+    const r = await call(env, { clientIp: "q1", fetchImpl: fetchLog.impl }, "lei_lookup", { query: "Apple Inc" });
+    expect(r.isError).toBeFalsy();
+    expect(fetchLog.calls.some((u) => u.includes("api.gleif.org") && u.includes("Apple"))).toBe(true);
+  });
+  it("routes a 20-character query to the LEI code lookup", async () => {
+    const env = makeEnv({ FREE_TRIAL_CALLS_PER_DAY: "5" });
+    const fetchLog = mockFetch();
+    await call(env, { clientIp: "q2", fetchImpl: fetchLog.impl }, "lei_lookup", { query: "HWUPKR0MPOU8FGXBT394" });
+    expect(fetchLog.calls.some((u) => u.includes("HWUPKR0MPOU8FGXBT394"))).toBe(true);
+  });
+});

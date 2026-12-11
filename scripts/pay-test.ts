@@ -36,7 +36,8 @@ async function main() {
     console.log("No payment requested (free trial call used instead):\n", first?.content?.[0]?.text?.slice(0, 600));
     return;
   }
-  const req = pr.accepts[0];
+  // NETWORK=eip155:137 (Polygon) or eip155:42161 (Arbitrum) picks another accepted chain; default is the first (Base).
+  const req = pr.accepts.find((a: any) => a.network === process.env.NETWORK) ?? pr.accepts[0];
   if (BigInt(req.amount) > MAX_ATOMIC) throw new Error(`Price ${req.amount} exceeds the $0.20 safety cap`);
   const chainId = Number(String(req.network).split(":")[1]);
   console.log(`Paying ${Number(req.amount) / 1e6} USDC on ${req.network} from ${account.address} to ${req.payTo}`);
@@ -73,12 +74,14 @@ async function main() {
     },
   });
 
+  // Diagnostics only: PAY_TEST_CORRUPT_SIGNATURE=1 flips one byte so you can see how the facilitator reports a bad signature.
+  const sig = process.env.PAY_TEST_CORRUPT_SIGNATURE === "1" ? ((signature.slice(0, 10) + (signature[10] === "0" ? "1" : "0") + signature.slice(11)) as `0x${string}`) : signature;
   const paid = await call({
-    "x402/payment": { x402Version: 2, resource: pr.resource, accepted: req, payload: { signature, authorization }, ...(pr.extensions ? { extensions: pr.extensions } : {}) },
+    "x402/payment": { x402Version: 2, resource: pr.resource, accepted: req, payload: { signature: sig, authorization }, ...(pr.extensions ? { extensions: pr.extensions } : {}) },
   });
   const receipt = paid?._meta?.["x402/payment-response"];
   console.log(paid?.isError ? "FAILED:" : "OK:", (paid?.content?.[0]?.text ?? "").slice(0, 800));
-  if (receipt) console.log("Receipt:", JSON.stringify(receipt), receipt.transaction ? `\nhttps://basescan.org/tx/${receipt.transaction}` : "");
+  if (receipt) console.log("Receipt:", JSON.stringify(receipt), receipt.transaction ? `\ntx ${receipt.transaction} on ${receipt.network}` : "");
 }
 
 main().catch((e) => {
