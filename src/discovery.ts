@@ -6,6 +6,7 @@
 import { EXTRA_USDC } from "./payments/x402";
 import { PRICES, type ToolName } from "./pricing";
 import { SERVER_INFO } from "./mcp";
+import { TOPUP_AMOUNTS_USD } from "./payments/credits";
 
 const TOOL_DOCS: Record<ToolName, { summary: string; args: string; example: string }> = {
   resolve_company: {
@@ -60,7 +61,7 @@ export function pricingJson(baseUrl: string, network: string, extras: string[] =
   };
 }
 
-export function llmsTxt(baseUrl: string, network: string, extras: string[] = []): string {
+export function llmsTxt(baseUrl: string, network: string, extras: string[] = [], opts: { credits?: boolean } = {}): string {
   const rows = (Object.keys(PRICES) as ToolName[])
     .map((t) => `- [${t}](${baseUrl}/llms-full.txt#${t}): ${fmt(PRICES[t].usd)}. ${TOOL_DOCS[t].summary}`)
     .join("\n");
@@ -71,7 +72,7 @@ export function llmsTxt(baseUrl: string, network: string, extras: string[] = [])
 - MCP endpoint (Streamable HTTP, stateless): ${baseUrl}/mcp
 - Payment: x402 v2 MCP transport, scheme "exact", USDC on ${[network, ...extras].join(" or ")} (the PaymentRequired accepts[] lists one option per network; pay on any one). Unpaid calls to paid tools return isError=true with a PaymentRequired object; retry with params._meta["x402/payment"].
 - Idempotent: retrying the same tool + arguments with the same signed payment returns the original result and does not charge again.
-- You are only charged when the tool succeeds. Upstream errors return isError without settlement.
+${opts.credits ? creditLine(baseUrl) : ""}- You are only charged when the tool succeeds. Upstream errors return isError without settlement.
 - Data sources: U.S. Treasury OFAC SDN list, SEC EDGAR APIs, GLEIF LEI API (all public, official).
 - Not legal advice; potential matches must be confirmed against the cited source.
 
@@ -157,8 +158,67 @@ export function registryServerJson(baseUrl: string) {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+const BUY_CSS = `
+.buy{background:var(--card);border-radius:12px;padding:18px 20px;margin-top:12px}
+.buy .amounts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 14px;border:0;padding:0}
+.buy .amounts label{display:inline-flex}.buy .amounts input{position:absolute;opacity:0;pointer-events:none}
+.buy .amounts span{padding:8px 14px;border-radius:999px;border:1px solid var(--muted);cursor:pointer;font-variant-numeric:tabular-nums}
+.buy .amounts input:checked+span{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.buy .amounts input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.buy .pay{display:flex;flex-wrap:wrap;gap:10px}
+.buy button{font:inherit;font-weight:600;padding:10px 18px;border-radius:8px;cursor:pointer;border:1px solid var(--accent)}
+.buy button.card{background:var(--accent);color:var(--bg)}.buy button.pp{background:transparent;color:var(--accent)}
+.buy button:disabled{opacity:.6;cursor:wait}
+.buy .key{margin-top:12px;font-size:14px}.buy .key input{font:inherit;font-family:ui-monospace,Menlo,Consolas,monospace;width:100%;max-width:420px;padding:6px 8px;border-radius:6px;border:1px solid var(--muted);background:var(--bg);color:var(--fg)}
+.buy .msg{min-height:1.4em;margin:10px 0 0;font-size:14px}`;
+
+const BUY_JS = `
+(function(){
+  var f=document.getElementById("buyform");if(!f)return;
+  var keyIn=document.getElementById("buykey"),msg=document.getElementById("buymsg");
+  try{var k=localStorage.getItem("cpk");if(k&&!keyIn.value)keyIn.value=k}catch(e){}
+  if(location.search.indexOf("topup=cancelled")>=0)msg.textContent="Checkout cancelled. Nothing was charged.";
+  f.addEventListener("submit",function(ev){
+    ev.preventDefault();
+    var btn=ev.submitter||f.querySelector("button"),method=btn&&btn.value==="paypal"?"paypal":"card";
+    var amt=Number((f.querySelector("input[name=amount]:checked")||{}).value||10),key=keyIn.value.trim();
+    var all=f.querySelectorAll("button");all.forEach(function(b){b.disabled=true});
+    msg.textContent="Opening a secure PayPal checkout\\u2026";
+    fetch("/v1/topup",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({amount_usd:amt,method:method,key:key||undefined})})
+      .then(function(r){return r.json()})
+      .then(function(d){
+        var u;try{u=new URL(d.approve_url)}catch(e){}
+        if(!u||u.protocol!=="https:"||!/(^|\\.)paypal\\.com$/.test(u.hostname))throw new Error(d.message||"Checkout could not start.");
+        if(d.key){try{localStorage.setItem("cpk",d.key)}catch(e){}}
+        location.href=u.href;
+      })
+      .catch(function(e){msg.textContent=e.message||"Checkout could not start. Try again.";all.forEach(function(b){b.disabled=false})});
+  });
+})();`;
+
+const creditLine = (baseUrl: string) =>
+  `- No wallet: buy prepaid credit with a card or PayPal at ${baseUrl}/#buy, then send "Authorization: Bearer cpk_..." on /mcp or /x402/<tool>. Each successful call takes its listed price from the credit; failed calls are free. Check the balance with GET ${baseUrl}/v1/balance.\n`;
+
+function buyHtml(): string {
+  const amounts = TOPUP_AMOUNTS_USD.map(
+    (a) => `<label><input type="radio" name="amount" value="${a}"${a === 10 ? " checked" : ""}><span>$${a}</span></label>`,
+  ).join("");
+  return `<h2 id="buy">No crypto wallet? Pay with a card or PayPal</h2>
+<form class="buy" id="buyform">
+<p>Buy prepaid credit and get an access key. Each successful call takes its listed price from the credit, the same prices as above. Failed calls are free.</p>
+<fieldset class="amounts"><legend class="sr">Amount</legend>${amounts}</fieldset>
+<div class="pay"><button type="submit" class="card" value="card">Pay with card</button><button type="submit" class="pp" value="paypal">Pay with PayPal</button></div>
+<p><small>Card checkout runs on PayPal's secure page; you don't need a PayPal account.</small></p>
+<details class="key"><summary>Add credit to a key you already have</summary><p><input id="buykey" name="key" autocomplete="off" spellcheck="false" placeholder="cpk_..." aria-label="Your access key"></p></details>
+<p class="msg" id="buymsg" role="status"></p>
+</form>
+<p>Then connect with your key as a header:</p>
+<pre>${esc(JSON.stringify({ mcpServers: { counterparty: { type: "http", url: "BASE/mcp", headers: { Authorization: "Bearer cpk_..." } } } }, null, 2))}</pre>`;
+}
+
+
 /** Human-readable landing page for directory reviewers and developers. */
-export function landingHtml(baseUrl: string, network: string, extras: string[] = []): string {
+export function landingHtml(baseUrl: string, network: string, extras: string[] = [], opts: { credits?: boolean } = {}): string {
   const primary = network === "eip155:8453" ? "Base" : network === "eip155:84532" ? "Base Sepolia (testnet)" : network;
   const chain = [primary, ...extras.map((n) => EXTRA_USDC[n]?.label ?? n)].join(", ");
   const rows = (Object.keys(PRICES) as ToolName[])
@@ -181,14 +241,16 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;p
 td:nth-child(2){white-space:nowrap;font-variant-numeric:tabular-nums}
 pre,code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}pre{background:var(--card);padding:14px;border-radius:8px;overflow:auto}
 a{color:var(--accent)}ul{padding-left:20px}small{color:var(--muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}${opts.credits ? BUY_CSS : ""}
 </style></head><body><main>
 <header><img src="/icon.png" alt=""><div><h1>Counterparty MCP</h1><small>Remote MCP server · Streamable HTTP · x402 payments on ${esc(chain)}</small></div></header>
-<p class="lead">Before your agent pays, onboards or signs with a company, check it. Sanctions, SEC red flags, financials and LEI status from official public data, paid per call in USDC. No account or API key.</p>
+<p class="lead">Before your agent pays, onboards or signs with a company, check it. Sanctions, SEC red flags, financials and LEI status from official public data, paid per call${opts.credits ? ": in USDC with no account, or from prepaid credit bought with a card or PayPal" : " in USDC. No account or API key"}.</p>
 <h2>Tools and prices</h2>
 <table><thead><tr><th>Tool</th><th>Price</th><th>What it returns</th></tr></thead><tbody>
 ${rows}
 </tbody></table>
 <p><small>You're only charged when a call succeeds. Retrying with the same payment never charges twice. Basic tools include a few free trial calls a day.</small></p>
+${opts.credits ? buyHtml().replace("BASE/mcp", esc(baseUrl) + "/mcp") : ""}
 <h2>Connect</h2>
 <p>Endpoint: <code>${esc(baseUrl)}/mcp</code></p>
 <pre>${config}</pre>
@@ -207,5 +269,6 @@ ${rows}
 </ul>
 <h2>Data and limits</h2>
 <p>Data comes from the U.S. Treasury OFAC SDN list, SEC EDGAR and GLEIF. Results are informational screening, not legal advice; confirm potential matches against the cited source. Rate limit: 60 requests a minute per client.</p>
+${opts.credits ? `<script>${BUY_JS}</script>` : ""}
 </main></body></html>`;
 }

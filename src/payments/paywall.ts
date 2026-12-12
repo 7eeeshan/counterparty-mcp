@@ -38,6 +38,8 @@ import {
   networkLabels,
 } from "./x402";
 import { errCode, meter as meterUsage } from "../metering";
+import { runWithCredit } from "./credits";
+import { paypalEnabled } from "./paypal";
 
 export interface PaidCallContext {
   env: Env;
@@ -56,6 +58,8 @@ export interface PaidCallContext {
   resourcePath?: string;
   /** Our own monitoring: serve normally, but keep it out of the usage stats. */
   probe?: boolean;
+  /** Prepaid-credit access key (cpk_...). Used when no x402 payment is attached. */
+  apiKey?: string;
 }
 
 interface LedgerEntry {
@@ -101,17 +105,22 @@ function paymentError(ctx: PaidCallContext, error: string): CallToolResult {
     // model (or person) without a wallet how to pay, so the call isn't a dead end.
     content: [
       { type: "text", text: JSON.stringify(pr) },
-      { type: "text", text: howToPay(ctx.tool, PRICES[ctx.tool].usd, networkLabels(ctx.env)) },
+      { type: "text", text: howToPay(ctx.tool, PRICES[ctx.tool].usd, networkLabels(ctx.env), creditUrl(ctx.env)) },
     ],
   };
 }
 
+const creditUrl = (env: Env) => (paypalEnabled(env) ? `${(env.PUBLIC_BASE_URL ?? "").replace(/\/$/, "")}/#buy` : undefined);
+
 /** Plain-language payment help appended to every payment challenge. */
-export function howToPay(tool: string, usd: number, chains: string[]): string {
+export function howToPay(tool: string, usd: number, chains: string[], creditUrl?: string): string {
   const chain = chains.join(", ");
   return [
     `PAYMENT NEEDED: ${tool} costs $${usd.toFixed(2)} in USDC (accepted on ${chain}), charged only if the call succeeds.`,
     `If this client can't pay x402 automatically, tell the user: add Coinbase Payments MCP (npx @coinbase/payments-mcp) or Coinbase Wallet MCP (https://wallet-mcp.coinbase.com) to this assistant, fund it with a few dollars of USDC on ${chains[0]}, then retry this exact call.`,
+    ...(creditUrl
+      ? [`No crypto wallet? The user can buy prepaid credit with a card or PayPal at ${creditUrl}, then add the access key to this server's connection as the header "Authorization: Bearer <key>".`]
+      : []),
     `Free alternative: resolve_company is always free. Basic tools include a few free trial calls per day per client (example inputs from directory listings are not covered).`,
     `Docs: https://counterparty-mcp.7eeshan.workers.dev/llms-full.txt`,
   ].join("\n");
@@ -133,11 +142,14 @@ export async function runPaid(ctx: PaidCallContext, exec: () => Promise<CallTool
     return r;
   }
 
+  const rawPayment = ctx.meta?.[META_PAYMENT];
+
+  // ---- Prepaid credit (card / PayPal top-up), when no x402 payment is attached ------
+  if (ctx.apiKey && rawPayment === undefined) return runWithCredit(env, tool, ctx.apiKey, exec, meter);
+
   if (!env.X402_PAY_TO || !/^0x[0-9a-fA-F]{40}$/.test(env.X402_PAY_TO)) {
     return plainError("Server payment address is not configured.", "server_misconfigured");
   }
-
-  const rawPayment = ctx.meta?.[META_PAYMENT];
 
   // ---- Free trial (no payment attached) -------------------------------------------
   if (rawPayment === undefined) {

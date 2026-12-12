@@ -168,6 +168,31 @@ npm run gen:docs -- https://YOUR_DOMAIN eip155:8453
 | `FREE_TRIAL_CALLS_PER_DAY` | var | Unpaid basic-tool calls per client per day (0 disables) |
 | `PAYER_DAILY_SPEND_CAP_USD` | var | Per-payer daily cap (0 disables) |
 | `SEC_USER_AGENT` | var | Required by SEC fair-access policy: "App name contact@email" |
+| `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` | secret, optional | PayPal REST app keys for card and PayPal prepaid credit; top-ups stay off until both are set |
+| `PAYPAL_ENV` | var | `live` (mainnet env) or `sandbox` (default) |
+
+## Card and PayPal prepaid credit
+
+Buyers without a crypto wallet can buy credit on the home page (`/#buy`): pick $5, $10, $25, $50 or $100, then **Pay with card** (PayPal's guest card form, no PayPal account needed) or **Pay with PayPal**. They get an access key (`cpk_...`) and connect with it as a header:
+
+```json
+{ "mcpServers": { "counterparty": { "type": "http", "url": "https://YOUR_DOMAIN/mcp", "headers": { "Authorization": "Bearer cpk_..." } } } }
+```
+
+- Each successful paid call takes its listed price from the key; failed calls are free, the same rule as x402. Free tools never touch the credit.
+- The same header works on the plain-HTTP route (`/x402/<tool>`), which then returns the result with a `credit-balance-usd` header instead of a 402.
+- `GET /v1/balance` with the header shows what's left. `POST /v1/topup` `{"amount_usd": 10, "method": "card", "key"?: "cpk_..."}` starts a checkout; PayPal sends the buyer back to `/v1/paypal/return`, which captures the order and adds the amount once.
+- **Money only comes in.** The server signs in to PayPal, creates capture orders and captures them. It has no refund, payout or transfer code. The captured amount and currency must match the stored order or nothing is added.
+- Keys are stored only as SHA-256 hashes in KV (`credit:<hash>`); the key itself is shown once, kept in the buyer's browser, and never logged.
+
+To switch it on (owner):
+
+```bash
+npx wrangler secret put PAYPAL_CLIENT_ID --env mainnet
+npx wrangler secret put PAYPAL_CLIENT_SECRET --env mainnet
+```
+
+Use the **Live** REST app keys from developer.paypal.com with the mainnet env (`PAYPAL_ENV=live`), or sandbox keys with the testnet config. The buy box and the docs line appear on the next request once both secrets are set. Daily stats gain `topup_micro_usd` and `credit_spent_micro_usd` counters.
 
 ## Revenue reporting
 
