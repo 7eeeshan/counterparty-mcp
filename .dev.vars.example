@@ -13,3 +13,9 @@ X402_FACILITATOR_AUTH=
 # Secret is the base64 Ed25519 key (default) or a PKCS#8 PEM EC key.
 CDP_API_KEY_ID=
 CDP_API_KEY_SECRET=
+
+# Optional: card and PayPal prepaid credit. From developer.paypal.com > Apps & Credentials (REST app).
+# Top-ups stay switched off until both are set. Use sandbox keys locally; PAYPAL_ENV is set in wrangler.jsonc.
+# The server only creates and captures orders with these keys: money comes in, never out.
+PAYPAL_CLIENT_ID=
+PAYPAL_CLIENT_SECRET=

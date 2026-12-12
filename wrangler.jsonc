@@ -16,7 +16,9 @@
     "PUBLIC_BASE_URL": "https://counterparty-mcp.7eeshan.workers.dev",
     "FREE_TRIAL_CALLS_PER_DAY": "3",
     "PAYER_DAILY_SPEND_CAP_USD": "25",
-    "SEC_USER_AGENT": "CounterpartyMCP 7eeshan.22@gmail.com"
+    "SEC_USER_AGENT": "CounterpartyMCP 7eeshan.22@gmail.com",
+    // Card/PayPal top-ups stay off until PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are set as secrets.
+    "PAYPAL_ENV": "sandbox"
   },
 
   // Idempotency ledger + trial counters + cached datasets.
@@ -54,7 +56,8 @@
         "PUBLIC_BASE_URL": "https://counterparty-mcp.7eeshan.workers.dev",
         "FREE_TRIAL_CALLS_PER_DAY": "3",
         "PAYER_DAILY_SPEND_CAP_USD": "25",
-        "SEC_USER_AGENT": "CounterpartyMCP 7eeshan.22@gmail.com"
+        "SEC_USER_AGENT": "CounterpartyMCP 7eeshan.22@gmail.com",
+        "PAYPAL_ENV": "live"
       },
       "kv_namespaces": [{ "binding": "LEDGER", "id": "4dc4c99701714431a0f2f66ad38d86c8" }],
       "triggers": { "crons": ["17 */6 * * *"] },

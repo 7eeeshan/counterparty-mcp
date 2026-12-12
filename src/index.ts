@@ -8,6 +8,8 @@ import { landingHtml, llmsFullTxt, llmsTxt, pricingJson, registryServerJson } fr
 import { ICON_PNG_BASE64 } from "./icon";
 import { sha256Hex } from "./payments/paywall";
 import { refreshSdnIndex } from "./data/ofac";
+import { completeTopup, handleBalance, handleTopup, readApiKey, topupResultHtml } from "./payments/credits";
+import { paypalEnabled } from "./payments/paypal";
 import { flushStats } from "./metering";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -18,8 +20,8 @@ const json = (data: unknown, status = 200, extra: HeadersInit = {}) =>
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
-  "access-control-allow-headers": "content-type, mcp-protocol-version, mcp-session-id, accept, payment-signature, x-payment",
-  "access-control-expose-headers": "mcp-session-id, payment-required, payment-response",
+  "access-control-allow-headers": "content-type, mcp-protocol-version, mcp-session-id, accept, payment-signature, x-payment, authorization, x-api-key",
+  "access-control-expose-headers": "mcp-session-id, payment-required, payment-response, credit-balance-usd",
 };
 
 export async function handleMcp(request: Request, env: Env, rc: RequestCtx): Promise<Response> {
@@ -55,6 +57,7 @@ function queryArgs(u: URL): Record<string, unknown> {
 }
 
 const HTTP_STATUS: Record<string, number> = {
+  unknown_api_key: 401, insufficient_credit: 402,
   invalid_arguments: 400, not_found: 404, upstream_unavailable: 502, payment_in_progress: 409,
   spend_cap_reached: 429, facilitator_unavailable: 503, tool_failed: 502, server_misconfigured: 500,
 };
@@ -75,15 +78,17 @@ export async function handleHttpX402(request: Request, env: Env, rc: RequestCtx,
   };
 
   const sig = request.headers.get("payment-signature") ?? request.headers.get("x-payment");
-  if (!sig) {
+  if (!sig && !rc.apiKey) {
     if (!rc.probe) meter(env, { tool: t, outcome: "payment_required", usd: 0, payer: rc.clientIp, code: "http" });
     return challenge("Payment required to access this resource");
   }
   let payment: unknown;
-  try {
-    payment = unb64(sig);
-  } catch {
-    return challenge("invalid_payment_payload");
+  if (sig) {
+    try {
+      payment = unb64(sig);
+    } catch {
+      return challenge("invalid_payment_payload");
+    }
   }
 
   let args: Record<string, unknown>;
@@ -98,7 +103,7 @@ export async function handleHttpX402(request: Request, env: Env, rc: RequestCtx,
   const rpc = new Request("https://internal/mcp", {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: t, arguments: args, _meta: { "x402/payment": payment } } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: t, arguments: args, ...(sig ? { _meta: { "x402/payment": payment } } : {}) } }),
   });
   const out = (await (await handleMcp(rpc, env, { ...rc, http: true })).json()) as any;
   const r = out?.result;
@@ -112,7 +117,12 @@ export async function handleHttpX402(request: Request, env: Env, rc: RequestCtx,
   }
   if (r.isError) return json(body, HTTP_STATUS[body?.error] ?? 400, hdr);
   const settle = r._meta?.["x402/payment-response"];
-  return json(body, 200, settle ? { ...hdr, "payment-response": b64(settle) } : hdr);
+  const credit = r._meta?.["credit/balance-usd"];
+  return json(body, 200, {
+    ...hdr,
+    ...(settle ? { "payment-response": b64(settle) } : {}),
+    ...(typeof credit === "number" ? { "credit-balance-usd": credit.toFixed(2) } : {}),
+  });
 }
 
 export default {
@@ -134,7 +144,7 @@ export default {
       switch (url.pathname) {
         case "/mcp":
         {
-          const res = await handleMcp(request, env, { clientIp: clientId, probe: isProbe(request) });
+          const res = await handleMcp(request, env, { clientIp: clientId, probe: isProbe(request), apiKey: readApiKey(request) });
           ctx?.waitUntil?.(flushStats(env));
           return res;
         }
@@ -151,7 +161,7 @@ export default {
             CORS,
           );
         case "/llms.txt":
-          return new Response(llmsTxt(base, env.X402_NETWORK, extraNetworks(env)), { headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
+          return new Response(llmsTxt(base, env.X402_NETWORK, extraNetworks(env), { credits: paypalEnabled(env) }), { headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
         case "/llms-full.txt":
           return new Response(llmsFullTxt(base, env.X402_NETWORK, extraNetworks(env)), { headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
         case "/pricing.json":
@@ -163,16 +173,30 @@ export default {
         case "/":
           // Browsers get the landing page; agents and tools that don't ask for HTML get llms.txt.
           if ((request.headers.get("accept") ?? "").includes("text/html")) {
-            return new Response(landingHtml(base, env.X402_NETWORK, extraNetworks(env)), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
+            return new Response(landingHtml(base, env.X402_NETWORK, extraNetworks(env), { credits: paypalEnabled(env) }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
           }
           return Response.redirect(`${base}/llms.txt`, 302);
+        case "/v1/topup":
+          // Card / PayPal prepaid credit. Money only comes in: these routes create and capture orders.
+          if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { allow: "POST", ...CORS });
+          return handleTopup(request, env, base, fetch, CORS);
+        case "/v1/paypal/return": {
+          const outcome = await completeTopup(env, url.searchParams.get("token") ?? "", fetch);
+          ctx?.waitUntil?.(flushStats(env));
+          return new Response(topupResultHtml(base, outcome), {
+            status: outcome.kind === "not_found" ? 404 : 200,
+            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" },
+          });
+        }
+        case "/v1/balance":
+          return handleBalance(request, env, CORS);
         case "/icon.png":
           return new Response(Uint8Array.from(atob(ICON_PNG_BASE64), (c) => c.charCodeAt(0)), {
             headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", ...CORS },
           });
         default:
           if (url.pathname.startsWith("/x402/") && (request.method === "GET" || request.method === "POST")) {
-            const res = await handleHttpX402(request, env, { clientIp: clientId, probe: isProbe(request) }, url.pathname.slice(6));
+            const res = await handleHttpX402(request, env, { clientIp: clientId, probe: isProbe(request), apiKey: readApiKey(request) }, url.pathname.slice(6));
             ctx?.waitUntil?.(flushStats(env));
             return res;
           }

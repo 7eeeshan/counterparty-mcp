@@ -15,6 +15,10 @@ export interface Env {
   X402_FACILITATOR_AUTH?: string;
   CDP_API_KEY_ID?: string; // Coinbase CDP facilitator (mainnet). API key, not a wallet key.
   CDP_API_KEY_SECRET?: string;
+  // Card and PayPal prepaid credit (optional; top-ups stay off until both are set)
+  PAYPAL_CLIENT_ID?: string;
+  PAYPAL_CLIENT_SECRET?: string;
+  PAYPAL_ENV?: string; // "live" or "sandbox" (default sandbox)
   // bindings
   LEDGER: KVNamespace;
   USAGE?: AnalyticsEngineDataset;

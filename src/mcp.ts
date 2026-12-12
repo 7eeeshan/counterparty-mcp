@@ -22,6 +22,8 @@ export interface RequestCtx {
   http?: boolean;
   /** Our own monitoring (x-counterparty-probe header): served normally but left out of usage stats. */
   probe?: boolean;
+  /** Prepaid-credit access key from the Authorization header (cpk_...), if the caller sent one. */
+  apiKey?: string;
 }
 
 const ok = (data: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(data) }] });
@@ -99,7 +101,7 @@ function build(env: Env, rc: RequestCtx) {
     titles[tool] = description;
     return async (args: any, extra: { _meta?: Record<string, unknown> }) =>
       runPaid(
-        { env, tool, description, args, meta: extra?._meta, clientIp: rc.clientIp, facilitator: rc.facilitator, probe: rc.probe,
+        { env, tool, description, args, meta: extra?._meta, clientIp: rc.clientIp, facilitator: rc.facilitator, probe: rc.probe, apiKey: rc.apiKey,
           bazaar: rc.http ? httpBazaarFor(tool) : bazaarFor(tool),
           resourcePath: rc.http ? `/x402/${tool}` : undefined,
           // The x402 discovery indexer calls with the declared example and must get a payment challenge.

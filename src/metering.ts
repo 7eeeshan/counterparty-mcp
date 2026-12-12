@@ -2,7 +2,7 @@ import type { Env } from "./env";
 
 export interface UsageEvent {
   tool: string;
-  outcome: "free" | "trial" | "paid" | "payment_required" | "payment_invalid" | "replay_rejected" | "idempotent_replay" | "settle_failed" | "error";
+  outcome: "free" | "trial" | "paid" | "payment_required" | "payment_invalid" | "replay_rejected" | "idempotent_replay" | "settle_failed" | "error" | "credit" | "credit_rejected";
   usd: number;
   payer: string;
   tx?: string;
@@ -40,6 +40,11 @@ export async function flushStats(env: Env, now = Date.now()): Promise<void> {
   } catch {
     // concurrent writes or KV hiccups may drop a few counts; never fail a request over analytics
   }
+}
+
+/** Adds a money counter (micro-USD) to the day's stats, e.g. card/PayPal top-ups and credit spent. */
+export function countMicros(name: "topup_micro_usd" | "credit_spent_micro_usd", micros: number) {
+  pending.set(name, (pending.get(name) ?? 0) + Math.round(micros));
 }
 
 /** Test hook. */
