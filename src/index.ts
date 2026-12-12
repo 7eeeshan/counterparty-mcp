@@ -1,3 +1,4 @@
+import { secureResponse } from "./security";
 import { extraNetworks } from "./payments/x402";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { Env } from "./env";
@@ -127,6 +128,16 @@ export async function handleHttpX402(request: Request, env: Env, rc: RequestCtx,
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return secureResponse(await route(request, env, ctx));
+  },
+
+  /** Cron (wrangler.jsonc "triggers"): refresh the OFAC SDN index in KV every 6 hours. */
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    return scheduledJob(env, ctx);
+  },
+} satisfies ExportedHandler<Env>;
+
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const base = env.PUBLIC_BASE_URL?.replace(/\/$/, "") || url.origin;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -179,6 +190,7 @@ export default {
         case "/v1/topup":
           // Card / PayPal prepaid credit. Money only comes in: these routes create and capture orders.
           if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, { allow: "POST", ...CORS });
+          if (Number(request.headers.get("content-length") ?? 0) > 4096) return json({ error: "request_too_large" }, 413, CORS);
           return handleTopup(request, env, base, fetch, CORS);
         case "/v1/paypal/return": {
           const outcome = await completeTopup(env, url.searchParams.get("token") ?? "", fetch);
@@ -206,17 +218,15 @@ export default {
       console.error(JSON.stringify({ evt: "unhandled", path: url.pathname, err: String(e) }));
       return json({ error: "internal_error" }, 500, CORS);
     }
-  },
+}
 
-  /** Cron (wrangler.jsonc "triggers"): refresh the OFAC SDN index in KV every 6 hours. */
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+async function scheduledJob(env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
       refreshSdnIndex(env.LEDGER)
         .then((n) => console.log(JSON.stringify({ evt: "ofac_refresh", entries: n })))
         .catch((e) => console.error(JSON.stringify({ evt: "ofac_refresh_failed", err: String(e) }))),
     );
-  },
-} satisfies ExportedHandler<Env>;
+}
 
 /** Our health checks send this header so their calls don't count as customer usage. Analytics only. */
 function isProbe(request: Request): boolean {
