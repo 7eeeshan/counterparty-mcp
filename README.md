@@ -190,6 +190,7 @@ Conversion funnel: compare `payment_required` against `paid` and `trial` counts.
 - `GET /llms.txt`, `/llms-full.txt`: agent-readable docs generated from `src/pricing.ts`. Static copies are in `public/`.
 - `GET /pricing.json`: machine-readable prices.
 - `GET /.well-known/mcp/server.json` and `server.json`: official MCP Registry metadata. Set your `io.github.<user>` name, then `mcp-publisher publish`.
+- `docs/EXAMPLES.md`: agent quickstart, the payment challenge, and example prompts.
 - `docs/LISTING.md`: marketplace copy for MCPize, MCP-Hive, Smithery, Glama and others.
 
 ## Other payment rails
