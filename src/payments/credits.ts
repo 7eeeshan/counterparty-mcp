@@ -5,18 +5,21 @@
  * Money only comes in. A top-up is a PayPal order that we capture; nothing here refunds, pays out
  * or sends money anywhere. Credit is an internal balance that can only be spent on tool calls.
  *
- * Storage (KV LEDGER):
- *   credit:<sha256(key)>  -> CreditAccount       (no expiry; the key itself is never stored)
- *   topup:<paypal order>  -> TopupRecord         (7 days, 90 once credited)
+ * Storage:
+ *   Balances live in the CreditLedger Durable Object, one per sha256(key) (the key itself is never
+ *   stored). It applies changes one at a time and adds each PayPal order at most once.
+ *   KV LEDGER keeps only topup:<paypal order> -> TopupRecord (7 days, 90 once credited), which maps
+ *   a returning order to its key. Old KV balances (credit:<hash>) are copied into the ledger once.
  *
- * KV is eventually consistent, so two calls racing on one key can each see the old balance. The
- * price is taken only after a call succeeds, which keeps that window to a few cents at most.
+ * A call reserves its price before it runs and gets it back if it fails, so simultaneous calls
+ * can never spend more than the balance.
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Env } from "../env";
 import { PRICES, type ToolName } from "../pricing";
 import { countMicros, errCode, type UsageEvent } from "../metering";
 import { sha256Hex } from "./paywall";
+import { ledgerCall, type CreditAccount, type ReserveResult, type TopupResult } from "./creditLedger";
 import { captureOrder, createOrder, PayPalError, paypalEnabled, type TopupMethod } from "./paypal";
 
 export const KEY_PREFIX = "cpk_";
@@ -26,13 +29,7 @@ export const TOPUP_AMOUNTS_USD = [5, 10, 25, 50, 100] as const;
 const TOPUP_TTL = 7 * 24 * 3600;
 const TOPUP_TTL_DONE = 90 * 24 * 3600;
 
-export interface CreditAccount {
-  balanceMicros: number;
-  hint: string;
-  createdAt: number;
-  updatedAt: number;
-  toppedUpMicros: number;
-}
+export type { CreditAccount };
 
 interface TopupRecord {
   keyHash: string;
@@ -66,11 +63,7 @@ export function readApiKey(request: Request): string | undefined {
 }
 
 export async function getAccount(env: Env, keyHash: string): Promise<CreditAccount | null> {
-  return (await env.LEDGER.get(`credit:${keyHash}`, "json")) as CreditAccount | null;
-}
-
-async function putAccount(env: Env, keyHash: string, a: CreditAccount) {
-  await env.LEDGER.put(`credit:${keyHash}`, JSON.stringify(a));
+  return ledgerCall<CreditAccount | null>(env, { op: "get", keyHash });
 }
 
 function creditError(code: string, message: string): CallToolResult {
@@ -79,7 +72,7 @@ function creditError(code: string, message: string): CallToolResult {
 
 const topupUrl = (env: Env) => `${(env.PUBLIC_BASE_URL ?? "").replace(/\/$/, "")}/#buy`;
 
-/** Runs a paid tool on prepaid credit. The price is taken only if the call succeeds. */
+/** Runs a paid tool on prepaid credit. The price is held before the call and returned if it fails. */
 export async function runWithCredit(
   env: Env,
   tool: ToolName,
@@ -90,14 +83,14 @@ export async function runWithCredit(
   const priceMicros = Math.round(PRICES[tool].usd * 1e6);
   if (!KEY_RE.test(apiKey)) return creditError("unknown_api_key", "This access key is not valid. Check it, or buy credit for a new key at " + topupUrl(env));
   const keyHash = await hashKey(apiKey);
-  const acct = await getAccount(env, keyHash);
-  if (!acct) return creditError("unknown_api_key", "This access key has no credit yet. Buy credit with a card or PayPal at " + topupUrl(env));
+  const held = await ledgerCall<ReserveResult>(env, { op: "reserve", keyHash, micros: priceMicros });
+  if (held.status === "unknown") return creditError("unknown_api_key", "This access key has no credit yet. Buy credit with a card or PayPal at " + topupUrl(env));
   const payer = `key:${keyHash.slice(0, 12)}`;
-  if (acct.balanceMicros < priceMicros) {
+  if (held.status === "insufficient") {
     meter(env, { tool, outcome: "credit_rejected", usd: 0, payer });
     return creditError(
       "insufficient_credit",
-      `${tool} costs $${PRICES[tool].usd.toFixed(2)} and this key has $${usd(Math.max(0, acct.balanceMicros)).toFixed(2)} left. Add credit at ${topupUrl(env)}. You have not been charged.`,
+      `${tool} costs $${PRICES[tool].usd.toFixed(2)} and this key has $${usd(Math.max(0, held.balanceMicros)).toFixed(2)} left. Add credit at ${topupUrl(env)}. You have not been charged.`,
     );
   }
 
@@ -109,19 +102,16 @@ export async function runWithCredit(
     result = creditError("tool_failed", "The tool failed. You have not been charged.");
   }
   if (result.isError) {
+    await ledgerCall(env, { op: "refund", keyHash, micros: priceMicros });
     meter(env, { tool, outcome: "error", usd: 0, payer, code: errCode(result) });
     return result;
   }
 
-  const now = Date.now();
-  const fresh = (await getAccount(env, keyHash)) ?? acct;
-  const after: CreditAccount = { ...fresh, balanceMicros: fresh.balanceMicros - priceMicros, updatedAt: now };
-  await putAccount(env, keyHash, after);
   meter(env, { tool, outcome: "credit", usd: 0, payer });
   countMicros("credit_spent_micro_usd", priceMicros);
   return {
     ...result,
-    _meta: { ...(result._meta ?? {}), "credit/charged-usd": PRICES[tool].usd, "credit/balance-usd": usd(Math.max(0, after.balanceMicros)) },
+    _meta: { ...(result._meta ?? {}), "credit/charged-usd": PRICES[tool].usd, "credit/balance-usd": usd(Math.max(0, held.balanceMicros)) },
   };
 }
 
@@ -221,20 +211,14 @@ export async function completeTopup(env: Env, orderId: string, fetchImpl: typeof
     await env.LEDGER.put(recKey, JSON.stringify({ ...record, status: "amount_mismatch", captureId: cap.captureId }), { expirationTtl: TOPUP_TTL_DONE });
     return { kind: "mismatch", hint };
   }
-  // A request that only re-read an earlier capture checks again whether that one already credited it.
-  if (cap.alreadyCaptured) {
-    const again = (await env.LEDGER.get(recKey, "json")) as TopupRecord | null;
-    if (again?.status === "credited") return { kind: "credited", addedUsd: 0, balanceUsd: await balanceOf(), hint };
-  }
-  // Mark first, then add: a crash between the two leaves the order for a manual check rather than paying twice.
+  // The ledger adds each order at most once, so a second return page (or a retry after a crash
+  // between capture and credit) is safe: it either adds the missing credit or adds nothing.
+  const t = await ledgerCall<TopupResult>(env, { op: "topup", keyHash: record.keyHash, orderId, micros: record.micros, hint });
   await env.LEDGER.put(recKey, JSON.stringify({ ...record, status: "credited", captureId: cap.captureId }), { expirationTtl: TOPUP_TTL_DONE });
-  const now = Date.now();
-  const acct = (await getAccount(env, record.keyHash)) ?? { balanceMicros: 0, hint, createdAt: now, updatedAt: now, toppedUpMicros: 0 };
-  const after: CreditAccount = { ...acct, balanceMicros: acct.balanceMicros + record.micros, toppedUpMicros: acct.toppedUpMicros + record.micros, updatedAt: now };
-  await putAccount(env, record.keyHash, after);
+  if (!t.added) return { kind: "credited", addedUsd: 0, balanceUsd: usd(t.balanceMicros), hint };
   countMicros("topup_micro_usd", record.micros);
   console.log(JSON.stringify({ evt: "topup_credited", order: orderId, capture: cap.captureId, usd: record.value, method: record.method }));
-  return { kind: "credited", addedUsd: usd(record.micros), balanceUsd: usd(after.balanceMicros), hint };
+  return { kind: "credited", addedUsd: usd(record.micros), balanceUsd: usd(t.balanceMicros), hint };
 }
 
 /** GET /v1/balance with the key in the Authorization header. */

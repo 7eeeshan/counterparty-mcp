@@ -21,6 +21,7 @@ export interface Env {
   PAYPAL_ENV?: string; // "live" or "sandbox" (default sandbox)
   // bindings
   LEDGER: KVNamespace;
+  CREDITS: DurableObjectNamespace; // CreditLedger: prepaid card/PayPal balances, one object per key
   USAGE?: AnalyticsEngineDataset;
   RL_IP?: RateLimit;
 }

@@ -7,6 +7,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { Env } from "./env";
 import { buildServer } from "./mcp";
 import { refreshSdnIndex } from "./data/ofac";
+import { memoryCreditsNamespace } from "./payments/creditLedger";
 
 class MemoryKV {
   private store = new Map<string, { value: string; expires?: number }>();
@@ -40,6 +41,7 @@ const env: Env = {
   CDP_API_KEY_ID: e.CDP_API_KEY_ID,
   CDP_API_KEY_SECRET: e.CDP_API_KEY_SECRET,
   LEDGER: kv,
+  CREDITS: memoryCreditsNamespace(() => env),
 };
 
 // Load the OFAC index in the background; screen_sanctions reports "not loaded yet" until it lands.

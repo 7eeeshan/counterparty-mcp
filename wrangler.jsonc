@@ -25,6 +25,10 @@
   // Create with: npx wrangler kv namespace create LEDGER  (then paste the id here)
   "kv_namespaces": [{ "binding": "LEDGER", "id": "4dc4c99701714431a0f2f66ad38d86c8" }],
 
+  // Prepaid card/PayPal credit balances: one Durable Object per access key, changes applied one at a time.
+  "durable_objects": { "bindings": [{ "name": "CREDITS", "class_name": "CreditLedger" }] },
+  "migrations": [{ "tag": "v1-credit-ledger", "new_sqlite_classes": ["CreditLedger"] }],
+
   // Optional usage metering. Enable Analytics Engine in the Cloudflare dashboard first, then uncomment:
   // "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "counterparty_mcp_usage" }],
 
@@ -60,6 +64,8 @@
         "PAYPAL_ENV": "live"
       },
       "kv_namespaces": [{ "binding": "LEDGER", "id": "4dc4c99701714431a0f2f66ad38d86c8" }],
+      "durable_objects": { "bindings": [{ "name": "CREDITS", "class_name": "CreditLedger" }] },
+      "migrations": [{ "tag": "v1-credit-ledger", "new_sqlite_classes": ["CreditLedger"] }],
       "triggers": { "crons": ["17 */6 * * *"] },
       "ratelimits": [
         { "name": "RL_IP", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }

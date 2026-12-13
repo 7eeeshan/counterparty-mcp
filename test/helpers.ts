@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Env } from "../src/env";
 import { buildIndex, SDN_KV_KEY } from "../src/data/ofac";
+import { memoryCreditsNamespace } from "../src/payments/creditLedger";
 import type { FacilitatorClient, PaymentPayload, PaymentRequirements } from "../src/payments/x402";
 
 (globalThis as any).__TEST__ = true;
@@ -21,12 +22,14 @@ export class MemoryKV {
   }
 }
 
+export const fakeCredits = memoryCreditsNamespace;
+
 export const PAY_TO = "0x209693Bc6afc0C5328bA36FaF03C514EF312287C";
 export const PAYER = "0x857b06519E91e3A54538791bDbb0E22373e36b66";
 export const USDC = "0x036CbD53842c5426634e7929541eC2318f3dCF7e";
 
 export function makeEnv(over: Partial<Env> = {}): Env {
-  return {
+  const env: Env = {
     X402_NETWORK: "eip155:84532",
     X402_ASSET: USDC,
     X402_ASSET_NAME: "USDC",
@@ -38,8 +41,11 @@ export function makeEnv(over: Partial<Env> = {}): Env {
     SEC_USER_AGENT: "test test@example.com",
     X402_PAY_TO: PAY_TO,
     LEDGER: seededKV() as unknown as KVNamespace,
+    CREDITS: undefined as unknown as DurableObjectNamespace,
     ...over,
   };
+  if (!over.CREDITS) env.CREDITS = fakeCredits(() => env);
+  return env;
 }
 
 export function makePayment(amount: string, opts: { nonce?: string; validBefore?: number; to?: string } = {}): PaymentPayload {

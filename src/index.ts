@@ -126,6 +126,8 @@ export async function handleHttpX402(request: Request, env: Env, rc: RequestCtx,
   });
 }
 
+export { CreditLedger } from "./payments/creditLedger";
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return secureResponse(await route(request, env, ctx));
