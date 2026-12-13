@@ -5,7 +5,7 @@ import type { Env } from "./env";
 import { buildServer, httpChallenge, type RequestCtx } from "./mcp";
 import { PRICES, type ToolName } from "./pricing";
 import { meter } from "./metering";
-import { landingHtml, llmsFullTxt, llmsTxt, pricingJson, registryServerJson } from "./discovery";
+import { landingHtml, llmsFullTxt, llmsTxt, pricingJson, registryServerJson, x402Manifest } from "./discovery";
 import { ICON_PNG_BASE64 } from "./icon";
 import { sha256Hex } from "./payments/paywall";
 import { refreshSdnIndex } from "./data/ofac";
@@ -177,6 +177,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
           return new Response(llmsFullTxt(base, env.X402_NETWORK, extraNetworks(env)), { headers: { "content-type": "text/plain; charset=utf-8", ...CORS } });
         case "/pricing.json":
           return json(pricingJson(base, env.X402_NETWORK, extraNetworks(env)), 200, CORS);
+        case "/.well-known/x402":
+        case "/.well-known/x402.json":
+          return json(x402Manifest(base, env), 200, { ...CORS, "cache-control": "public, max-age=3600" });
         case "/.well-known/mcp/server.json":
           return json(registryServerJson(base), 200, CORS);
         case "/health":

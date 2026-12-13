@@ -3,7 +3,8 @@
  * code, llms.txt, and registry metadata. Served at /llms.txt, /llms-full.txt, /pricing.json,
  * /.well-known/mcp/server.json. `npm run gen:docs` also writes them to ./public for registries.
  */
-import { EXTRA_USDC } from "./payments/x402";
+import { EXTRA_USDC, acceptedRequirements } from "./payments/x402";
+import type { Env } from "./env";
 import { PRICES, type ToolName } from "./pricing";
 import { SERVER_INFO } from "./mcp";
 import { TOPUP_AMOUNTS_USD } from "./payments/credits";
@@ -140,6 +141,37 @@ Every paid tool is also a standard x402 HTTP endpoint, so any x402 client (x402-
 - Default per-payer spend cap: configurable by the operator (default $25/day) to protect agents from runaway loops.
 
 ${sections}`;
+}
+
+/**
+ * x402 capability manifest at /.well-known/x402 (also /.well-known/x402.json), following the
+ * x402 DNS discovery draft (draft-hawkins-x402-dns-discovery): kind "resource-server" plus the
+ * paid plain-HTTP routes. Every listed URL answers an unpaid GET with 402 + PAYMENT-REQUIRED and
+ * never uses the free trial, so crawlers see the real price. Extra fields are ignored by the draft.
+ */
+export function x402Manifest(baseUrl: string, env: Env) {
+  const trial = Number(env.FREE_TRIAL_CALLS_PER_DAY || 0);
+  const paid = (Object.keys(PRICES) as ToolName[]).filter((t) => PRICES[t].usd > 0);
+  return {
+    x402Version: 2,
+    kind: "resource-server",
+    name: "Counterparty MCP",
+    description: "Counterparty due diligence for AI agents: OFAC sanctions screening, SEC filings, financials and LEI ownership, paid per call in USDC.",
+    resources: paid.map((t) => ({
+      url: `${baseUrl}/x402/${t}`,
+      method: "GET",
+      description: TOOL_DOCS[t].summary,
+      price_usd: PRICES[t].usd,
+      accepts: acceptedRequirements(env, t),
+    })),
+    mcp: { url: `${baseUrl}/mcp`, transport: "streamable-http", payment: "x402 via _meta[\"x402/payment\"]" },
+    free_trial: trial > 0
+      ? `MCP endpoint only: ${trial} free calls per day per client on basic tools (${paid.filter((t) => PRICES[t].trialEligible).join(", ")}). resolve_company is always free. The /x402/* URLs above never use the trial.`
+      : "No free trial. resolve_company on the MCP endpoint is always free.",
+    attestation: { type: "none" },
+    docs: `${baseUrl}/llms-full.txt`,
+    pricing: `${baseUrl}/pricing.json`,
+  };
 }
 
 export function registryServerJson(baseUrl: string) {
