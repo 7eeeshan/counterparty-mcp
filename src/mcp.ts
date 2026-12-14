@@ -172,14 +172,24 @@ function build(env: Env, rc: RequestCtx) {
       title: "GLEIF LEI lookup",
       description: `Look up a Legal Entity Identifier (LEI) by code or legal name: registration status (flags lapsed LEIs), jurisdiction, legal address, and direct/ultimate parent. Covers non-US entities too. ${price("lei_lookup")}`,
       inputSchema: {
-        lei: z.string().regex(/^[A-Za-z0-9]{20}$/).optional().describe("20-character LEI code"),
+        lei: z.string().max(200).optional().describe("20-character LEI code"),
         name: z.string().min(2).max(200).optional().describe("Legal entity name"),
         query: z.string().min(2).max(200).optional().describe("Either an LEI code or a name (use this if unsure)"),
+        legal_name: z.string().min(2).max(200).optional().describe("Alias of name"),
+        company: z.string().min(2).max(200).optional().describe("Alias of name"),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    paid("lei_lookup", "GLEIF LEI lookup", async ({ lei, name, query }) => {
-      // Agents often send a generic `query`; route it to the LEI or the name search.
+    paid("lei_lookup", "GLEIF LEI lookup", async ({ lei, name, query, legal_name, company }) => {
+      // Agents often send a generic `query`, a name alias, or a malformed `lei`; route to the LEI or the name search.
+      if (typeof lei === "string") {
+        lei = lei.trim();
+        if (!/^[A-Za-z0-9]{20}$/.test(lei)) {
+          if (!name && lei.length >= 2) name = lei;
+          lei = undefined;
+        }
+      }
+      name = name || legal_name || company;
       const q = typeof query === "string" ? query.trim() : "";
       if (!lei && !name && q) /^[A-Za-z0-9]{20}$/.test(q) ? (lei = q) : (name = q);
       if (!lei && !name) return fail("invalid_arguments", "Provide lei, name or query (e.g. {\"name\": \"Apple Inc\"}). You have not been charged.");

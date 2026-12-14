@@ -294,4 +294,20 @@ describe("lei_lookup argument aliases", () => {
     await call(env, { clientIp: "q2", fetchImpl: fetchLog.impl }, "lei_lookup", { query: "HWUPKR0MPOU8FGXBT394" });
     expect(fetchLog.calls.some((u) => u.includes("HWUPKR0MPOU8FGXBT394"))).toBe(true);
   });
+  it("treats a malformed lei as a name instead of rejecting it", async () => {
+    const env = makeEnv({ FREE_TRIAL_CALLS_PER_DAY: "5" });
+    const fetchLog = mockFetch();
+    const r = await call(env, { clientIp: "q3", fetchImpl: fetchLog.impl }, "lei_lookup", { lei: "Apple Inc" });
+    expect(r.isError).toBeFalsy();
+    expect(fetchLog.calls.some((u) => u.includes("api.gleif.org") && u.includes("Apple"))).toBe(true);
+  });
+  it("accepts company / legal_name as aliases of name", async () => {
+    const env = makeEnv({ FREE_TRIAL_CALLS_PER_DAY: "5" });
+    for (const [ip, args] of [["q4", { company: "Apple Inc" }], ["q5", { legal_name: "Apple Inc" }]] as const) {
+      const fetchLog = mockFetch();
+      const r = await call(env, { clientIp: ip, fetchImpl: fetchLog.impl }, "lei_lookup", args);
+      expect(r.isError).toBeFalsy();
+      expect(fetchLog.calls.some((u) => u.includes("api.gleif.org") && u.includes("Apple"))).toBe(true);
+    }
+  });
 });
