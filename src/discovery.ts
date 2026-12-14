@@ -298,6 +298,7 @@ ${opts.credits ? buyHtml().replace("BASE/mcp", esc(baseUrl) + "/mcp") : ""}
 <li><a href="/llms.txt">llms.txt</a> and <a href="/llms-full.txt">llms-full.txt</a>: tool docs for agents</li>
 <li><a href="/pricing.json">pricing.json</a>: machine-readable prices</li>
 <li><a href="/.well-known/mcp/server.json">server.json</a>: listed in the official MCP Registry as <code>io.github.7eeeshan/counterparty-mcp</code></li>
+<li><a href="https://glama.ai/mcp/connectors/io.github.7eeeshan/counterparty-mcp">Glama connector listing</a>: health checks and tool scores</li>
 </ul>
 <h2>Data and limits</h2>
 <p>Data comes from the U.S. Treasury OFAC SDN list, SEC EDGAR and GLEIF. Results are informational screening, not legal advice; confirm potential matches against the cited source. Rate limit: 60 requests a minute per client.</p>
