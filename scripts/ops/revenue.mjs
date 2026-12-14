@@ -31,6 +31,29 @@ async function scan(c) {
   }
   return { c, balance, payments };
 }
+/**
+ * Card/PayPal top-ups credited today and yesterday (UTC), gross, before PayPal fees. They come from the
+ * Worker's daily KV counts, so this needs CLOUDFLARE_API_TOKEN (KV read) and CLOUDFLARE_ACCOUNT_ID.
+ */
+async function paypalLine() {
+  const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account } = process.env;
+  if (!token || !account) return "Card/PayPal top-ups: not available (Cloudflare secrets missing)";
+  const ns = process.env.KV_NAMESPACE_ID ?? "4dc4c99701714431a0f2f66ad38d86c8";
+  const day = async (ago) => {
+    const d = new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10);
+    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/storage/kv/namespaces/${ns}/values/stats:${d}`, { headers: { authorization: `Bearer ${token}` } });
+    if (r.status === 404) return 0; // nothing recorded that day
+    if (!r.ok) throw new Error(`KV ${r.status}`);
+    return ((await r.json()).counts?.topup_micro_usd ?? 0) / 1e6;
+  };
+  try {
+    const [today, yesterday] = await Promise.all([day(0), day(1)]);
+    return `Card/PayPal top-ups: **$${today.toFixed(2)}** today, **$${yesterday.toFixed(2)}** yesterday (UTC days, before PayPal fees)`;
+  } catch (e) {
+    return `Card/PayPal top-ups: unavailable (${e.message}); check PayPal directly`;
+  }
+}
+const paypal = await paypalLine();
 const results = await Promise.all(CHAINS.map((c) => scan(c).catch((e) => ({ c, error: String(e) }))));
 const ok = results.filter((r) => !r.error);
 const payments = ok.flatMap((r) => r.payments);
@@ -43,9 +66,11 @@ const md = [
     .map((r) => (r.error ? `${r.c.name}: unavailable` : `[${r.c.name} $${r.balance.toFixed(2)}](https://${r.c.scan}/token/${r.c.usdc}?a=${PAY_TO})`))
     .join(" · ")})`,
   "",
+  paypal,
+  "",
   ...(payments.length
     ? ["| Amount | Chain | From | Tx |", "|---|---|---|---|", ...payments.map((p) => `| $${p.usd.toFixed(2)} | ${p.chain.name} | ${p.from.slice(0, 8)}… | [view](https://${p.chain.scan}/tx/${p.tx}) |`)]
-    : ["No payments in this window."]),
+    : ["No USDC payments in this window."]),
 ].join("\n");
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
 fs.writeFileSync(process.env.OUT ?? "revenue.md", md + "\n");

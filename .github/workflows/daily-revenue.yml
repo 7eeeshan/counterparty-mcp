@@ -27,6 +27,8 @@ jobs:
           node scripts/ops/revenue.mjs || echo "### Revenue: check failed today (Base RPC unavailable); it will retry tomorrow." > revenue.md
         env:
           OUT: revenue.md
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Post to the Daily revenue issue
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

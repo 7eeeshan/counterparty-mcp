@@ -25,7 +25,7 @@ for (let i = DAYS - 1; i >= 0; i--) {
   let calls = 0;
   for (const [k, n] of Object.entries(counts)) {
     totals[k] = (totals[k] ?? 0) + n;
-    if (k !== "revenue_micro_usd") calls += n;
+    if (k.includes("|")) calls += n; // the other keys are money totals, not calls
   }
   perDay.push({ day, calls, paid: Object.entries(counts).filter(([k]) => k.endsWith("|paid")).reduce((a, [, n]) => a + n, 0) });
 }
@@ -42,6 +42,8 @@ const row = (t) => {
 };
 const md = [
   `### Usage (last ${DAYS} days): ${sum(/\|/)} tool calls, ${sum(/\|payment_required(\|http)?$/)} payment challenges, ${sum(/\|(payment_invalid(\|.*)?|settle_failed|replay_rejected|paid)$/)} payment attempts, ${sum(/\|paid$/)} paid, $${((totals.revenue_micro_usd ?? 0) / 1e6).toFixed(2)} settled`,
+  "",
+  `Card/PayPal: $${((totals.topup_micro_usd ?? 0) / 1e6).toFixed(2)} of credit bought, ${sum(/\|credit$/)} calls paid from credit ($${((totals.credit_spent_micro_usd ?? 0) / 1e6).toFixed(2)}).`,
   "",
   ...(tools.length
     ? ["| Tool | Free/trial | Asked to pay | Tried to pay | Paid | Misses / errors |", "|---|---|---|---|---|---|", ...tools.map(row), "", `Per day: ${perDay.map((d) => `${d.day.slice(5)} ${d.calls}/${d.paid}`).join(" · ")} (calls/paid)`]
